@@ -17,7 +17,7 @@ action=${1:-}
 case "$action" in
     '') exit 0 ;;
     check) exit 1 ;; # QuickStart background checks are disabled.
-    info|address|source|manual-check|download|apply|clear) ;;
+    info|address|source|manual-check|download|preflight|apply|clear) ;;
     *) die '未知操作' ;;
 esac
 
@@ -130,23 +130,94 @@ verify_release() {
     (( size >= 1048576 && size <= 100663296 )) || die '固件大小超出本机 OTA 限制'
     (( build >= G7615V2_BUILD )) || die '拒绝安装较旧版本'
 }
-space_check() {
-    local ram tmp needed
-    ram=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
-    tmp=$(df -Pk /tmp | awk 'END {print $4}')
-    # Download plus the second copy made by the NAND upgrader, with headroom.
-    needed=$(( (size * $1 + 1023) / 1024 + 65536 ))
-    [[ $ram =~ ^[0-9]+$ && $tmp =~ ^[0-9]+$ ]] &&
-        (( ram >= needed && tmp >= needed )) || die '内存或 /tmp 空间不足，请先停止占用较高的服务'
+read_space() {
+    ram=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo) || die '无法读取可用内存'
+    tmp=$(df -Pk /tmp | awk 'END {print $4}') || die '无法读取 /tmp 空间'
+    [[ $ram =~ ^[0-9]{1,10}$ && $tmp =~ ^[0-9]{1,10}$ ]] || die '无法读取内存或 /tmp 空间'
+}
+require_space() {
+    (( $2 >= $3 )) || die "$1不足，还差 $(( ($3 - $2 + 1023) / 1024 )) MiB。"
+}
+download_space() {
+    local ram tmp image_kb=$(( (size + 1023) / 1024 ))
+    read_space
+    # curl renames partial inside the same tmpfs. sysupgrade -T streams
+    # the tar members. There is only one image while the proxy is needed.
+    require_space '下载可用内存' "$ram" "$((image_kb + 65536))"
+    # tmpfs capacity, unlike live RAM, will not grow when services exit.
+    require_space '/tmp 升级空间' "$tmp" "$((2 * image_kb + 65536))"
+}
+clash_release_kb() {
+    local pid exe kb
+    # Only the known stage2 which terminates userspace before pivoting can
+    # reclaim this memory. Never credit it for curl, validation or backup.
+    awk '/^kill_remaining KILL 1$/ {killed=1}
+         /^[[:space:]]+switch_to_ramfs$/ && killed {ready=1}
+         END {exit !ready}' /lib/upgrade/stage2 2>/dev/null || return 0
+    for pid in $(pidof clash clash_meta mihomo 2>/dev/null || :); do
+        [[ $pid =~ ^[1-9][0-9]*$ ]] || continue
+        exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || continue
+        case "$exe" in
+            /usr/libexec/g7615v2/mihomo|/etc/openclash/core/clash_meta|/tmp/etc/openclash/core/clash_meta) ;;
+            *) continue ;;
+        esac
+        # Subtract all non-anonymous RSS from private dirty pages. Count
+        # at most 75% of that lower bound for one core, never shared/cache.
+        kb=$(awk '
+            /^Rss:/ {rss=$2}
+            /^Anonymous:/ {anon=$2}
+            /^Private_Dirty:/ {dirty=$2}
+            END {
+                if (rss > 0 && anon <= rss && dirty <= rss && dirty + anon > rss)
+                    print int((dirty + anon - rss) * 3 / 4)
+            }' "/proc/$pid/smaps_rollup" 2>/dev/null) || continue
+        [[ $kb =~ ^[1-9][0-9]{0,8}$ ]] || continue
+        [[ $(readlink "/proc/$pid/exe" 2>/dev/null) = "$exe" ]] || continue
+        echo "$kb"
+        return 0
+    done
+}
+install_space() {
+    local ram tmp backup bytes stage reserve credit=0
+    read_space
+    require_space '备份可用内存' "$ram" 65536
+    [[ ! -e /tmp/sysupgrade.conffiles ]] || die '已有备份任务，请稍后重试。'
+    # Stream a size probe to wc on the device. No backup content is logged,
+    # kept in memory by the shell or sent to the browser.
+    bytes=$(/sbin/sysupgrade -b - 2>/dev/null | wc -c) || die '无法预估配置备份大小，未提交升级。'
+    [[ $bytes =~ ^[1-9][0-9]{0,9}$ ]] || die '配置备份为空，未提交升级。'
+    backup=$(( (bytes + 1023) / 1024 ))
+    # At peak the original image is already cached. Account for extracted
+    # FIT + root, two backup copies, RAM filesystem and native 32 MiB guard.
+    reserve=$((2 * backup + 49152))
+    (( reserve >= 65536 )) || reserve=65536
+    stage=$(( (size + 1023) / 1024 + reserve ))
+    read_space
+    require_space '保留配置所需的 /tmp 空间' "$tmp" "$stage"
+    require_space '备份可用内存' "$ram" "$((backup + 32768))"
+    if (( ram < stage )); then
+        credit=$(clash_release_kb)
+        credit=${credit:-0}
+    fi
+    # Native g7615_prepare_upgrade checks actual RAM again after services
+    # have exited and before touching NAND. We never stop OpenClash here.
+    require_space '预计升级可用内存' "$((ram + credit))" "$stage"
+}
+image_matches() {
+    [[ -f image.bin && ! -L image.bin && $(wc -c < image.bin) = "$size" &&
+        $(sha256sum image.bin) = "$digest  image.bin" ]]
+}
+test_image() {
+    /sbin/sysupgrade -T "$work/image.bin" >/dev/null 2>&1 || die '设备升级预检未通过，禁止写入'
 }
 verify_image() {
-    [[ -f image.bin && ! -L image.bin && $(wc -c < image.bin) = "$size" ]] || die '固件缺失或长度不符'
-    [[ $(sha256sum image.bin) = "$digest  image.bin" ]] || die '固件 SHA-256 不符'
-    /sbin/sysupgrade -T "$work/image.bin" >/dev/null 2>&1 || die '设备升级预检未通过，禁止写入'
+    image_matches || die '固件缺失、长度或 SHA-256 不符'
+    test_image
 }
 
 if [[ $action = manual-check ]]; then
-    clear_cache
+    rm -f -- release release.sig
+    trap 'rm -f -- partial key.new image.bin' EXIT
     fetch "latest/download/$asset.txt" 1024 20 release
     fetch "latest/download/$asset.txt.sig" 2048 20 release.sig
     verify_release
@@ -154,14 +225,22 @@ if [[ $action = manual-check ]]; then
         echo '已是当前版本。'
         exit 0
     fi
-    echo "AVAILABLE $build $size $digest"
+    # If a previous confirmation was short on space, retry without downloading
+    # again only when the freshly signed manifest still matches the cache.
+    if image_matches; then
+        test_image
+        trap 'rm -f -- partial key.new' EXIT
+        echo "READY $build $size $digest"
+    else
+        echo "AVAILABLE $build $size $digest"
+    fi
     exit 0
 fi
 verify_release
 (( build > G7615V2_BUILD )) && [[ ${2:-} = "$digest" ]] || die '版本或校验值已变化，请重新检查更新'
 if [[ $action = download ]]; then
     rm -f -- image.bin
-    space_check 2
+    download_space
     fetch "download/$asset-$build/$asset.bin" "$size" 300 image.bin
     # Never leave a damaged or incompatible download consuming device RAM.
     trap 'rm -f -- image.bin partial key.new' EXIT
@@ -170,9 +249,13 @@ if [[ $action = download ]]; then
     echo "READY $build $size $digest"
     exit 0
 fi
-[[ $action = apply && ${3:-} = --confirm ]] || die '需要明确确认升级'
-space_check 1
+[[ $action = preflight || ( $action = apply && ${3:-} = --confirm ) ]] || die '需要明确确认升级'
 verify_image
+install_space
+if [[ $action = preflight ]]; then
+    echo "PREFLIGHT $build $size $digest"
+    exit 0
+fi
 # The child inherits the lock until sysupgrade returns. No user-supplied options.
 (
     trap '' HUP

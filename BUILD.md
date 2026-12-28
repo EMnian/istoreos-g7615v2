@@ -1,6 +1,6 @@
 # G7615V2 构建与来源
 
-本次构建号为 `2026122804`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
+本次构建号为 `2026122805`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
 
 ## 锁定的源代码
 
@@ -14,6 +14,12 @@
 | Mihomo | [v1.19.36 对应源码](https://github.com/MetaCubeX/mihomo/tree/d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0)及[上游 Release](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36) |
 | QuickStart | [v0.18.0 对应源码](https://github.com/istoreos/quickstart/tree/96006d9c3930715ebae56ac8fdb0c1fc97370a6b) |
 | 网页终端 | [ttyd 1.7.7](https://github.com/tsl0922/ttyd/tree/1.7.7) 和[本项目修改](addons/ttyd/) |
+
+## 本版升级检查
+
+[OTA 客户端](addons/g7615v2-openclash/files/bin/ota)下载时只计算一份固件所占的内存，同时给正在运行的服务保留 64 MiB 余量。确认时在设备内用 `sysupgrade -b -` 统计压缩备份字节数，计算解包、两份备份和内存文件系统需要的空间。备份内容不经过网页。统计耗时取决于当前配置的大小。
+
+只有在原生升级程序会先结束服务再切换到内存系统时，才会把一个 OpenClash 核心的部分独占匿名内存计入后续阶段。下载、校验和创建备份时不依赖这部分内存。[NAND 升级程序](overlay-sysupgrade/target/linux/zte/base-files/lib/upgrade/platform.sh)仍在写入前按当时的真实可用内存检查。没有修改分区布局和写入顺序。
 
 ## 构建
 
