@@ -1,0 +1,9 @@
+ZX279133 NPU microcode
+
+The kernel includes ZTE's proprietary zx279133-npu.bin from the SR1010
+vendor firmware. ZWRT identifies ZTE Corporation as the copyright holder.
+The open-source licenses for ZWRT and this port do not cover the microcode.
+ZWRT grants no redistribution or commercial rights to this binary.
+
+SHA-256  056da8ecb66d8aa13248eb974a87b81ad97d96507fc5c526edbe2b98cc992b40
+https://github.com/fxfall/ZWRT/blob/6f5733ed3619a3048ef33d7f9207d8cc422d3936/package/firmware/zte/README.md

@@ -1,19 +1,25 @@
 # G7615V2 构建与来源
 
-本次构建号为 `2026122806`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
+本次构建号为 `2026122901`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
 
 ## 锁定的源代码
 
 | 组件 | 版本及来源 |
 | --- | --- |
 | iStoreOS | [1face012db](https://github.com/istoreos/istoreos/tree/1face012db45c60465ee7c038e192989dcc06d05) |
-| ZWRT | [770b9f0ccf](https://github.com/fxfall/ZWRT/tree/770b9f0ccf82e83901a3110f8c9611e4d631b44c) |
+| ZWRT | [6f5733ed36](https://github.com/fxfall/ZWRT/tree/6f5733ed3619a3048ef33d7f9207d8cc422d3936) |
 | Linux | [7.3.10](https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz) 及上述两棵源码树中的补丁 |
 | 软件包与 feeds | [锁定的 feeds](config/feeds.conf)、[构建配置](buildinfo/config.buildinfo)、[镜像包清单](buildinfo/firmware.manifest)及[对应配方、下载文件与校验值](buildinfo/package-inventory.tsv) |
 | OpenClash | [v0.48.002](https://github.com/vernesong/OpenClash/tree/e553e82e01c697aefbe1555261a503f425e00ccd) |
 | Mihomo | [v1.19.36 对应源码](https://github.com/MetaCubeX/mihomo/tree/d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0)及[上游 Release](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36) |
 | QuickStart | [v0.18.0 对应源码](https://github.com/istoreos/quickstart/tree/96006d9c3930715ebae56ac8fdb0c1fc97370a6b) |
 | 网页终端 | [ttyd 1.7.7](https://github.com/tsl0922/ttyd/tree/1.7.7) 和[本项目修改](addons/ttyd/) |
+
+## FTTR 与网络
+
+本版采用 [ZWRT #663](https://github.com/fxfall/ZWRT/pull/663) 引入的 `zte-fttrd 1.0.0-r36`。接收模式为 `auto` 时，根据[板型](https://github.com/fxfall/ZWRT/blob/6f5733ed3619a3048ef33d7f9207d8cc422d3936/package/zte/zte-fttrd/src/zte_fttrd.c#L292-L296)和[接收器类型与芯片 ID](https://github.com/fxfall/ZWRT/blob/6f5733ed3619a3048ef33d7f9207d8cc422d3936/package/zte/zte-fttrd/src/zx201_olt.c#L380-L400)选择参数。设备树首项为 `zte,g7615v2`、原生 1.244G 且 mini-OLT 芯片 ID 为 `0xffffffff` 时，新设置名为 `g7615v2`。手动选择 `stock` 会使用另一套参数。FTTR 默认仍关闭。升级时保留已有设置。
+
+移植范围还包括 [ZX279133 的 PCIe 复位与链路训练补丁](https://github.com/fxfall/ZWRT/blob/6f5733ed3619a3048ef33d7f9207d8cc422d3936/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch)、mt76 r10 和 PON 工具更新。无线硬件继续使用 MT7916。没有引入其他机型的分区、启动或安装脚本。
 
 ## 首页测速
 
@@ -55,4 +61,4 @@ bash scripts/build.sh work/tree-sysupgrade 3
 
 本项目移植脚本按 [GPL-2.0-only](LICENSE) 提供。第三方软件与固件适用各自的许可和声明，详见[固件内随附的许可](addons/g7615v2-openclash/files/usr/share/doc/g7615v2/licenses/)及[补充声明](notices/)。包清单中的许可字段来自构建配方。
 
-内核使用 ZWRT 提供的 [ZX279133 NPU 微码](https://github.com/fxfall/ZWRT/blob/770b9f0ccf82e83901a3110f8c9611e4d631b44c/package/firmware/zte/flies/zx279133-npu.bin)，SHA-256 为 `056da8ecb66d8aa13248eb974a87b81ad97d96507fc5c526edbe2b98cc992b40`。该文件的独立再分发条款尚未明确，相关讨论见 [ZWRT #673](https://github.com/fxfall/ZWRT/issues/673)。本项目代码许可不覆盖该微码。
+内核使用 ZWRT 提供的 [ZX279133 NPU 微码](https://github.com/fxfall/ZWRT/blob/6f5733ed3619a3048ef33d7f9207d8cc422d3936/package/firmware/zte/flies/zx279133-npu.bin)，SHA-256 为 `056da8ecb66d8aa13248eb974a87b81ad97d96507fc5c526edbe2b98cc992b40`。该微码来自中兴 SR1010 原厂固件，版权归中兴通讯所有。本项目与 ZWRT 的开源许可均不涵盖该微码。本项目不授予第三方再分发或商业使用许可。详见[上游声明](https://github.com/fxfall/ZWRT/blob/6f5733ed3619a3048ef33d7f9207d8cc422d3936/package/firmware/zte/README.md)和[固件内说明](addons/g7615v2-openclash/files/usr/share/doc/g7615v2/licenses/ZX279133-NPU-NOTICE)。
