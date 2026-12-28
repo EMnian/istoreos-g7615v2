@@ -6,7 +6,7 @@ export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 base=/usr/libexec/g7615v2
 source "$base/openclash.env"
-die() { echo "ERROR $*" >&2; exit 1; }
+die() { failure="$*"; echo "ERROR $failure" >&2; exit 1; }
 case "$(cat /tmp/sysinfo/board_name)" in
     zte,g7615v2|zte,zxhn-g7615v2) ;;
     *) die '机型不匹配' ;;
@@ -17,16 +17,20 @@ action=${1:-}
 case "$action" in
     '') exit 0 ;;
     check) exit 1 ;; # QuickStart background checks are disabled.
-    info|address|source|manual-check|download|preflight|apply|clear) ;;
+    info|address|source|manual-check|download|start-download|preflight|apply|clear) ;;
     *) die '未知操作' ;;
 esac
 
 work=/tmp/g7615v2-ota
 mkdir -m 700 "$work" 2>/dev/null || [[ -d $work && -O $work && ! -L $work ]] || die '缓存目录异常'
 cd "$work"
-exec 9< .
-flock -n 9 || die '已有更新操作正在执行'
-trap 'rm -f -- partial key.new' EXIT
+# Rendering a page during a download must never take the writer lock or
+# unlink a worker's partial file.
+if [[ $action != address ]]; then
+    exec 9< .
+    flock -n 9 || die '已有更新操作正在执行'
+    trap 'rm -f -- partial key.new' EXIT
+fi
 
 validate_source() {
     [[ $repo =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ ]] || die '请输入 GitHub 仓库地址。'
@@ -35,7 +39,7 @@ validate_source() {
     fingerprint=$(usign -F -p key.new 2>/dev/null) || die 'usign 公钥格式错误'
     mv -f key.new key.pub
 }
-clear_cache() { rm -f -- release release.sig image.bin; }
+clear_cache() { rm -f -- release release.sig image.bin progress progress.new; }
 
 if [[ $action = clear ]]; then
     clear_cache
@@ -215,14 +219,31 @@ verify_image() {
     test_image
 }
 
+# One writer holds fd 9 for all phases. LuCI reads only atomic snapshots
+# and the size of curl's output file. No progress data authorizes an upgrade.
+record_progress() {
+    printf '%s %s %s %s %s %s\n' "$1" "$build" "$size" "$digest" "$BASHPID" "${2:-}" > progress.new
+    mv -f progress.new progress
+}
+download_image() {
+    fetch "download/$asset-$build/$asset.bin" "$size" 300 image.bin
+    record_progress VERIFYING
+    verify_image
+    record_progress READY
+}
+download_failed() {
+    rm -f -- partial image.bin key.new
+    record_progress ERROR "${failure:-下载中断，请重新检查更新。}"
+}
+
 if [[ $action = manual-check ]]; then
-    rm -f -- release release.sig
+    rm -f -- release release.sig progress progress.new
     trap 'rm -f -- partial key.new image.bin' EXIT
     fetch "latest/download/$asset.txt" 1024 20 release
     fetch "latest/download/$asset.txt.sig" 2048 20 release.sig
     verify_release
     if (( build == G7615V2_BUILD )); then
-        echo '已是当前版本。'
+        echo '当前已是最新版本'
         exit 0
     fi
     # If a previous confirmation was short on space, retry without downloading
@@ -230,23 +251,49 @@ if [[ $action = manual-check ]]; then
     if image_matches; then
         test_image
         trap 'rm -f -- partial key.new' EXIT
+        record_progress READY
         echo "READY $build $size $digest"
     else
         echo "AVAILABLE $build $size $digest"
     fi
     exit 0
 fi
+if [[ $action = apply && ${3:-} = --confirm ]]; then
+    # Do not show a stale READY after a failed recheck or a submission.
+    rm -f -- progress
+fi
 verify_release
 (( build > G7615V2_BUILD )) && [[ ${2:-} = "$digest" ]] || die '版本或校验值已变化，请重新检查更新'
-if [[ $action = download ]]; then
+if [[ $action = download || $action = start-download ]]; then
+    rm -f -- progress progress.new partial
+    # A second tab may submit the original form after a download finishes.
+    if image_matches; then
+        test_image
+        record_progress READY
+        echo "READY $build $size $digest"
+        exit 0
+    fi
     rm -f -- image.bin
     download_space
-    fetch "download/$asset-$build/$asset.bin" "$size" 300 image.bin
-    # Never leave a damaged or incompatible download consuming device RAM.
-    trap 'rm -f -- image.bin partial key.new' EXIT
-    verify_image
-    trap 'rm -f -- partial key.new' EXIT
-    echo "READY $build $size $digest"
+    record_progress DOWNLOADING
+    if [[ $action = start-download ]]; then
+        # The child inherits the directory lock, not the HTTP connection.
+        # Never let the parent's EXIT trap remove the child's output.
+        trap - EXIT
+        (
+            trap '' HUP
+            trap download_failed EXIT
+            record_progress DOWNLOADING
+            download_image
+            trap - EXIT
+        ) </dev/null >/dev/null 2>&1 &
+        echo STARTED
+    else
+        trap download_failed EXIT
+        download_image
+        trap - EXIT
+        echo "READY $build $size $digest"
+    fi
     exit 0
 fi
 [[ $action = preflight || ( $action = apply && ${3:-} = --confirm ) ]] || die '需要明确确认升级'

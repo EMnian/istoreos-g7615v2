@@ -140,6 +140,11 @@ def check_rootfs(payload, unsquashfs, addons):
                     name = item.relative_to(sources).as_posix()
                     require(content(name) == item.read_bytes(), f"OTA file mismatch: {name}")
             require("usr/lib/lua/luci/controller/openclash.lua" in files, "Missing OpenClash controller")
+            dashboard = content("usr/lib/lua/luci/view/quickstart/main.htm")
+            hook = (PROJECT / "addons/quickstart/ustc-speedtest.htm").read_bytes()
+            require(dashboard.count(hook) == 1 and b'https://test.ustc.edu.cn/' in hook
+                    and b'data-home-speed' in content("www/luci-static/quickstart/app.js"),
+                    "Missing QuickStart traffic card speed-test link")
             for name, path in (("ttyd.init", "etc/init.d/ttyd"), ("ttyd.config", "etc/config/ttyd"),
                                ("terminal-login", "usr/libexec/g7615v2/terminal-login")):
                 require(content(path) == (PROJECT / "addons/ttyd" / name).read_bytes(),

@@ -1,6 +1,6 @@
 # G7615V2 构建与来源
 
-本次构建号为 `2026122805`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
+本次构建号为 `2026122806`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
 
 ## 锁定的源代码
 
@@ -15,7 +15,15 @@
 | QuickStart | [v0.18.0 对应源码](https://github.com/istoreos/quickstart/tree/96006d9c3930715ebae56ac8fdb0c1fc97370a6b) |
 | 网页终端 | [ttyd 1.7.7](https://github.com/tsl0922/ttyd/tree/1.7.7) 和[本项目修改](addons/ttyd/) |
 
+## 首页测速
+
+构建脚本从锁定版本的 QuickStart 模板生成一份页面副本，加入[测速按钮处理代码](addons/quickstart/ustc-speedtest.htm)。只在点击网络流量卡片的测速按钮时打开[中科大测速站](https://test.ustc.edu.cn/)。不预加载外站，不传递管理页来源地址，其他应用入口保持原样。
+
 ## 本版升级检查
+
+用户点击「下载并校验」后，后台任务持有同一把更新锁，下载、校验并执行 `sysupgrade -T`。[LuCI 控制器](addons/g7615v2-openclash/files/usr/lib/lua/luci/controller/g7615ota.lua)只读本机临时文件大小和任务状态。[页面](addons/g7615v2-openclash/files/usr/lib/lua/luci/view/g7615ota.htm)按签名清单中的大小计算百分比，用最近的传输速度估算剩余时间。关闭浏览器不影响已启动的下载。设备重启会清除临时文件。
+
+下载任务不会调用实际升级。确认时仍需重新验签、核对镜像和设备，并检查可用空间。网页不支持后台下载时仍可使用原先的同步流程。
 
 [OTA 客户端](addons/g7615v2-openclash/files/bin/ota)下载时只计算一份固件所占的内存，同时给正在运行的服务保留 64 MiB 余量。确认时在设备内用 `sysupgrade -b -` 统计压缩备份字节数，计算解包、两份备份和内存文件系统需要的空间。备份内容不经过网页。统计耗时取决于当前配置的大小。
 

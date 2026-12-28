@@ -1,5 +1,9 @@
 <%+header%>
-<% local submit = url("admin", "system", "ota", "run") %>
+<%
+    local submit = url("admin", "system", "ota", "run")
+    local busy = phase == "DOWNLOADING" or phase == "VERIFYING"
+    local disabled = busy and ' disabled' or ''
+%>
 <div class="cbi-map" id="g7615-ota">
     <h2>GitHub OTA</h2>
     <style>
@@ -10,7 +14,17 @@
         #g7615-ota #ota-address { flex: 1 1 19rem; min-width: 0; max-width: 38rem; width: 100%; margin: 0; box-sizing: border-box; }
         #g7615-ota .ota-state { overflow-wrap: anywhere; }
         #g7615-ota .ota-state form { margin: .85rem 0 0; }
-        #g7615-ota .ota-state label { display: block; margin-bottom: .8rem; }
+        #g7615-ota .ota-state button { margin: 0; }
+        #g7615-ota .ota-confirm { display: flex; width: fit-content; max-width: 100%; align-items: center; gap: .5rem; margin: 0 0 .8rem; line-height: 1.5; cursor: pointer; }
+        #g7615-ota .ota-confirm > input[type="checkbox"] { position: static; inset: auto; flex: none; margin: 0; align-self: center; }
+        #g7615-ota #ota-progress { max-width: 47.5rem; font-variant-numeric: tabular-nums; }
+        #g7615-ota .ota-detail { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .25rem .6rem; }
+        #g7615-ota .ota-track { background: rgba(136, 152, 170, .22); border-radius: 1rem; height: .55rem; margin: .65rem 0; overflow: hidden; }
+        #g7615-ota #ota-fill { height: 100%; border-radius: inherit; background-color: var(--primary, #5e72e4); }
+        #g7615-ota #ota-percent { margin-left: auto; }
+        @media (prefers-reduced-motion: no-preference) {
+            #g7615-ota #ota-fill { transition: width .35s ease-out; }
+        }
         @media (max-width: 36rem) {
             #g7615-ota #ota-address { flex-basis: 100%; }
         }
@@ -22,25 +36,47 @@
     <div class="cbi-section ota-panel">
         <form class="ota-row" method="post" action="<%=submit%>" autocomplete="off">
             <input type="hidden" name="token" value="<%=token%>" />
-            <input id="ota-address" name="repository" type="text" inputmode="url" aria-label="GitHub 地址" placeholder="GitHub 地址" spellcheck="false" autocapitalize="off" maxlength="192" value="<%=pcdata(repository)%>" required />
-            <button class="cbi-button" type="submit" name="mode" value="source">保存</button>
-            <button class="cbi-button cbi-button-action" type="submit" name="mode" value="manual-check">检查更新</button>
+            <input id="ota-address" name="repository" type="text" inputmode="url" aria-label="GitHub 地址" placeholder="GitHub 地址" spellcheck="false" autocapitalize="off" maxlength="192" value="<%=pcdata(repository)%>" required<%=disabled%> />
+            <button class="cbi-button" type="submit" name="mode" value="source"<%=disabled%>>保存</button>
+            <button class="cbi-button cbi-button-action" type="submit" name="mode" value="manual-check"<%=disabled%>>检查更新</button>
         </form>
         <form class="ota-row" method="post" action="<%=submit%>">
             <input type="hidden" name="token" value="<%=token%>" />
-            <button class="cbi-button cbi-button-neutral" type="submit" name="mode" value="clear">清除下载缓存</button>
+            <button class="cbi-button cbi-button-neutral" type="submit" name="mode" value="clear"<%=disabled%>>清除下载缓存</button>
             <a class="cbi-button" href="<%=url("admin","system","flash")%>">备份与本地上传</a>
         </form>
-        <% if phase == "AVAILABLE" or phase == "READY" then %>
+        <% if busy then
+            local percent = math.floor(100 * received / bytes)
+        %>
+        <div class="ota-state" id="ota-progress" data-digest="<%=digest%>" data-phase="<%=phase%>" data-received="<%=received%>" data-total="<%=bytes%>">
+            <div class="ota-detail">
+                <strong><span id="ota-stage" role="status"><%=phase == "VERIFYING" and "正在校验固件并检查设备" or "正在下载固件"%></span> · <%=build%></strong>
+                <strong id="ota-percent"><%=percent%>%</strong>
+            </div>
+            <div class="ota-track" role="progressbar" aria-label="固件下载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%=percent%>">
+                <div id="ota-fill" style="width: <%=percent%>%"></div>
+            </div>
+            <div class="ota-detail">
+                <span id="ota-size"><%=string.format("%.1f / %.1f MiB", received / 1048576, bytes / 1048576)%></span>
+                <span id="ota-rate"></span>
+            </div>
+            <noscript><a href="<%=url("admin","system","ota")%>">刷新进度</a></noscript>
+        </div>
+        <% elseif phase == "AVAILABLE" or phase == "READY" then %>
         <div class="ota-state" role="status">
             <strong><%=phase == "AVAILABLE" and "发现新版本" or "固件校验和设备预检通过"%> · <%=build%> · <%=string.format("%.1f", bytes / 1048576)%> MiB</strong>
             <form method="post" action="<%=submit%>">
                 <input type="hidden" name="token" value="<%=token%>" />
                 <input type="hidden" name="digest" value="<%=digest%>" />
                 <% if phase == "AVAILABLE" then %>
+                <input id="ota-background" type="hidden" name="background" value="0" />
                 <button class="cbi-button cbi-button-action" name="mode" value="download">下载并校验</button>
+                <script>
+                    if (window.fetch && window.URLSearchParams && window.AbortController)
+                        document.getElementById('ota-background').value = '1';
+                </script>
                 <% else %>
-                <label><input type="checkbox" name="confirm" value="yes" required /> 已备份，确认保留配置并重启</label>
+                <label class="ota-confirm"><input type="checkbox" name="confirm" value="yes" required /><span>已备份，确认保留配置并重启</span></label>
                 <button class="cbi-button cbi-button-negative" name="mode" value="apply">确认升级</button>
                 <% end %>
             </form>
@@ -49,5 +85,88 @@
         <div class="ota-state" role="status" data-state="<%=message:match("^ERROR ") and "error" or "ok"%>"><%=pcdata((message:gsub("^ERROR ", "")))%></div>
         <% end %>
     </div>
+    <% if busy then %>
+    <script>
+    (function () {
+        'use strict';
+        var byId = function (id) { return document.getElementById(id); };
+        var panel = byId('ota-progress'), form = byId('g7615-ota').querySelector('form');
+        var track = panel.querySelector('[role="progressbar"]'), rate = byId('ota-rate');
+        var total = Number(panel.dataset.total), last = Number(panel.dataset.received);
+        var lastTime = performance.now(), speed = 0, retries = 0, timer, stopped = false;
+        var body = new URLSearchParams({ mode: 'progress', digest: panel.dataset.digest, token: form.elements.token.value });
+
+        function mib(n) { return (n / 1048576).toFixed(1); }
+        function display(phase, n) {
+            var now = performance.now(), elapsed = (now - lastTime) / 1000;
+            var percent = Math.floor(n * 100 / total);
+            byId('ota-fill').style.width = percent + '%';
+            byId('ota-percent').textContent = percent + '%';
+            track.setAttribute('aria-valuenow', percent);
+            byId('ota-size').textContent = mib(n) + ' / ' + mib(total) + ' MiB';
+            if (phase === 'VERIFYING' || n === total) {
+                byId('ota-stage').textContent = '正在校验固件并检查设备';
+                rate.textContent = '';
+                return;
+            }
+            if (n > last && elapsed > 0) {
+                var current = (n - last) / elapsed;
+                speed = speed ? speed * 0.6 + current * 0.4 : current;
+                lastTime = now;
+                last = n;
+            } else if (elapsed >= 4 || n < last) {
+                speed = 0;
+                last = n;
+            }
+            if (!speed) {
+                rate.textContent = elapsed >= 4 ? '等待网络…' : (n ? '正在测速…' : '正在连接 GitHub…');
+                return;
+            }
+            var seconds = Math.ceil((total - n) / speed);
+            var eta = seconds < 60 ? seconds + ' 秒' : Math.ceil(seconds / 60) + ' 分钟';
+            var value = speed >= 1048576 ? mib(speed) + ' MiB/s' : (speed / 1024).toFixed(1) + ' KiB/s';
+            rate.textContent = value + ' · 预计剩余 ' + eta;
+        }
+        async function poll() {
+            if (stopped) return;
+            var controller = new AbortController();
+            var timeout = setTimeout(function () { controller.abort(); }, 8000);
+            try {
+                var response = await fetch(form.action, {
+                    method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                    body: body, signal: controller.signal
+                });
+                if (response.status === 403 || response.status === 401 || response.redirected) {
+                    rate.textContent = '请重新登录后查看进度';
+                    return;
+                }
+                if (!response.ok) throw Error();
+                var state = await response.json();
+                if (stopped) return;
+                if (state.phase === 'READY' || state.phase === 'ERROR' || state.phase === 'STALE') {
+                    window.location.reload();
+                    return;
+                }
+                if ((state.phase !== 'DOWNLOADING' && state.phase !== 'VERIFYING') ||
+                    state.total !== total || !Number.isInteger(state.received) ||
+                    state.received < 0 || state.received > total) throw Error();
+                retries = 0;
+                display(state.phase, state.received);
+            } catch (err) {
+                retries++;
+                speed = 0;
+                rate.textContent = '暂时无法获取进度，正在重试…';
+            } finally {
+                clearTimeout(timeout);
+            }
+            if (!stopped) timer = setTimeout(poll, retries ? 2500 : 800);
+        }
+        window.addEventListener('pagehide', function () { stopped = true; clearTimeout(timer); });
+        window.addEventListener('pageshow', function (e) { if (e.persisted) window.location.reload(); });
+        display(panel.dataset.phase, last);
+        timer = setTimeout(poll, 500);
+    })();
+    </script>
+    <% end %>
 </div>
 <%+footer%>

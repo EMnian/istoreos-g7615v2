@@ -13,9 +13,13 @@ local function admin()
     return false
 end
 
-local function invoke(command)
+local function output(command)
     local text = luci.sys.exec("/bin/ota " .. command .. " 2>&1") or ""
-    text = text:gsub("%s+$", "")
+    return (text:gsub("%s+$", ""))
+end
+
+local function invoke(command)
+    local text = output(command)
     return text ~= "" and text or "ERROR 更新服务没有返回结果"
 end
 
@@ -25,13 +29,57 @@ local function address()
     return ""
 end
 
+local function valid_digest(value)
+    return type(value) == "string" and #value == 64 and value:match("^[0-9a-f]+$")
+end
+
+-- Read progress without shelling out, contending with curl or fetching GitHub.
+-- These values are for display only. /bin/ota rechecks everything on apply.
+local function snapshot()
+    local fs = require "nixio.fs"
+    local dir = "/tmp/g7615v2-ota/"
+    local line = fs.readfile(dir .. "progress", 512)
+    if not line then return end
+    local phase, build, bytes, digest, pid, reason =
+        line:match("^(%u+) (%d+) (%d+) (%x+) (%d+) ([^\r\n]*)\n$")
+    local total = tonumber(bytes)
+    if not valid_digest(digest) or #build ~= 10 or not total or total < 1048576 or
+       total > 100663296 or #pid > 10 then return end
+    local state = { phase = phase, build = build, bytes = total, digest = digest, received = 0 }
+    if phase == "ERROR" then
+        state.message = "ERROR " .. reason
+    elseif phase == "READY" then
+        local image = fs.stat(dir .. "image.bin")
+        if not image or image.size ~= total then return end
+        state.received = total
+    elseif phase == "DOWNLOADING" or phase == "VERIFYING" then
+        -- Allow the short handoff from the request process to its worker.
+        local stamp = fs.stat(dir .. "progress")
+        if stamp and os.time() - stamp.mtime > 3 and not fs.stat("/proc/" .. pid) and
+           line == fs.readfile(dir .. "progress", 512) then
+            state.phase = "ERROR"
+            state.message = "ERROR 下载中断，请重新检查更新。"
+        elseif phase == "VERIFYING" then
+            state.received = total
+        else
+            -- curl renames partial just before VERIFYING is published.
+            local file = fs.stat(dir .. "partial") or fs.stat(dir .. "image.bin")
+            state.received = math.min(total, file and file.size or 0)
+        end
+    else
+        return
+    end
+    return state
+end
+
 local function render(message, location)
     local phase, build, bytes, digest = (message or ""):match("^(%u+) (%d+) (%d+) (%x+)$")
+    local data = not message and snapshot() or {
+        message = message, phase = phase, build = build, bytes = tonumber(bytes), digest = digest
+    }
+    data.repository = location or address()
     luci.http.header("Cache-Control", "no-store")
-    luci.template.render("g7615ota", {
-        repository = location or address(), message = message, phase = phase,
-        build = build, bytes = tonumber(bytes), digest = digest
-    })
+    luci.template.render("g7615ota", data)
 end
 
 function show()
@@ -43,7 +91,16 @@ function run()
     local form = luci.http.formvalue
     local action = form("mode")
     local command
-    if action == "source" or action == "manual-check" then
+    if action == "progress" then
+        local state = snapshot()
+        local result = { phase = "STALE" }
+        if state and state.digest == form("digest") then
+            result = { phase = state.phase, received = state.received, total = state.bytes }
+        end
+        luci.http.header("Cache-Control", "no-store")
+        luci.http.prepare_content("application/json")
+        return luci.http.write_json(result)
+    elseif action == "source" or action == "manual-check" then
         local repo = form("repository")
         if form("public_key") ~= nil or form("trust") ~= nil then
             return render("ERROR 请刷新页面后重试。")
@@ -66,8 +123,19 @@ function run()
         command = action
     elseif action == "download" or action == "apply" then
         local digest = form("digest")
-        if type(digest) ~= "string" or #digest ~= 64 or not digest:match("^[0-9a-f]+$") then
+        if not valid_digest(digest) then
             return render("ERROR 请重新检查更新。")
+        end
+        if action == "download" and form("background") == "1" then
+            local result = output("start-download " .. digest)
+            if result:match("^ERROR ") then return render(result) end
+            -- A detached process can close the CGI pipe without a reply.
+            -- Require an actual task with the requested digest before redirecting.
+            local state = snapshot()
+            if state and state.digest == digest then
+                return luci.http.redirect(luci.dispatcher.build_url("admin", "system", "ota"))
+            end
+            return render("ERROR 未找到下载任务，请重新检查更新。")
         end
         command = action .. " " .. digest
         if action == "apply" then
