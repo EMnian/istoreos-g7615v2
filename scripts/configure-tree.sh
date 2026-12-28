@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -euo pipefail
+umask 022
+
+project=$(cd -- "$(dirname -- "$0")/.." && pwd)
+if [[ $# != 1 || ! -f "$1/.g7615v2-build-tree" ]]; then
+    printf 'Usage: %s <prepared build tree>\n' "$0" >&2
+    exit 2
+fi
+
+cd -- "$1"
+profile=ram
+if [[ -f .g7615v2-profile ]]; then
+    profile=$(cat .g7615v2-profile)
+fi
+[[ "$profile" == ram || "$profile" == sysupgrade ]] || exit 2
+flavor=${G7615_OPENCLASH:-0}
+[[ $flavor = 0 || ( $flavor = 1 && $profile = sysupgrade ) ]] || exit 2
+if [[ $flavor = 0 && -f package/g7615v2-addons/.g7615v2-managed ]]; then
+    # OpenClash supplies firewall-wide Kconfig defaults even when unselected.
+    # Keep its makefiles outside package/ when returning to the base flavor.
+    [[ ! -e .g7615-disabled && ! -L .g7615-disabled ]]
+    mv package/g7615v2-addons .g7615-disabled
+fi
+if [[ ${G7615_OFFLINE_FEEDS:-0} == 1 ]]; then
+    ./scripts/feeds update -i -a
+else
+    ./scripts/feeds update -a
+fi
+while read -r type name source; do
+    if [[ $type != src-git || $(git -C "feeds/$name" rev-parse HEAD) != "${source##*^}" ]]; then
+        printf 'Feed %s is not at its locked commit\n' "$name" >&2
+        exit 1
+    fi
+done < "$project/config/feeds.conf"
+
+./scripts/feeds install luci luci-compat luci-theme-argon luci-app-store luci-app-quickstart
+if [[ $flavor = 1 ]]; then
+    ./scripts/feeds install ruby ruby-yaml unzip ttyd
+    bash "$project/scripts/prepare-terminal.sh" "$PWD"
+    bash "$project/scripts/prepare-openclash.sh" "$PWD"
+fi
+# On a fresh tree the feeds scripts can run Kconfig before optional packages
+# are installed. Re-apply the requested packages once all links are present.
+seed=".g7615v2-resolved.seed"
+install -m 0644 "$project/config/g7615v2-$profile.seed" "$seed"
+if [[ $flavor = 1 ]]; then
+    sed -i '/^CONFIG_PACKAGE_dnsmasq=y$/d' "$seed"
+    cat "$project/config/openclash.seed" >> "$seed"
+fi
+install -m 0644 "$seed" .config
+make defconfig
+
+while IFS= read -r setting; do
+    if [[ $setting == '# CONFIG_'*' is not set' ]]; then
+        symbol=${setting#\# }
+        symbol=${symbol% is not set}
+        if grep -Eq "^${symbol}=[ym]$" .config; then
+            printf 'Disabled configuration was selected: %s\n' "$symbol" >&2
+            exit 1
+        fi
+    elif ! grep -Fqx -- "$setting" .config; then
+        printf 'Required configuration did not resolve: %s\n' "$setting" >&2
+        exit 1
+    fi
+done < "$seed"

@@ -1,0 +1,44 @@
+# G7615V2 构建与来源
+
+本次构建号为 `2026122804`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
+
+## 锁定的源代码
+
+| 组件 | 版本及来源 |
+| --- | --- |
+| iStoreOS | [1face012db](https://github.com/istoreos/istoreos/tree/1face012db45c60465ee7c038e192989dcc06d05) |
+| ZWRT | [770b9f0ccf](https://github.com/fxfall/ZWRT/tree/770b9f0ccf82e83901a3110f8c9611e4d631b44c) |
+| Linux | [7.3.10](https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz) 及上述两棵源码树中的补丁 |
+| 软件包与 feeds | [锁定的 feeds](config/feeds.conf)、[构建配置](buildinfo/config.buildinfo)、[镜像包清单](buildinfo/firmware.manifest)及[对应配方、下载文件与校验值](buildinfo/package-inventory.tsv) |
+| OpenClash | [v0.48.002](https://github.com/vernesong/OpenClash/tree/e553e82e01c697aefbe1555261a503f425e00ccd) |
+| Mihomo | [v1.19.36 对应源码](https://github.com/MetaCubeX/mihomo/tree/d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0)及[上游 Release](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36) |
+| QuickStart | [v0.18.0 对应源码](https://github.com/istoreos/quickstart/tree/96006d9c3930715ebae56ac8fdb0c1fc97370a6b) |
+| 网页终端 | [ttyd 1.7.7](https://github.com/tsl0922/ttyd/tree/1.7.7) 和[本项目修改](addons/ttyd/) |
+
+## 构建
+
+在区分大小写的 Linux 文件系统上使用普通用户。准备 OpenWrt 编译依赖、Git、Python 3 和 squashfs-tools。从本版本的源码目录执行以下命令。
+
+~~~sh
+set -eu
+umask 022
+. ./config/sources.env
+mkdir -p work
+git clone --depth=1 --branch istoreos-25.12 "$ISTOREOS_URL" work/istoreos
+git -C work/istoreos fetch --depth=1 origin "$ISTOREOS_COMMIT"
+git -C work/istoreos checkout --detach "$ISTOREOS_COMMIT"
+git clone --depth=1 --branch next "$ZWRT_URL" work/zwrt
+git -C work/zwrt fetch --depth=1 origin "$ZWRT_COMMIT"
+git -C work/zwrt checkout --detach "$ZWRT_COMMIT"
+bash scripts/prepare-tree.sh work/istoreos work/zwrt work/tree-sysupgrade sysupgrade
+G7615_OPENCLASH=1 bash scripts/configure-tree.sh work/tree-sysupgrade
+bash scripts/build.sh work/tree-sysupgrade 3
+~~~
+
+输出目录为 `work/tree-sysupgrade/bin/targets/zte/zx279133/`。构建过程会从上游获取[锁定的软件包和组件](config/openclash.env)。实际软件包来源及摘要见上表。同一源码重新构建时，主机环境和本地生成的签名材料可能使二进制摘要不同。
+
+## 许可和第三方资料
+
+本项目移植脚本按 [GPL-2.0-only](LICENSE) 提供。第三方软件与固件适用各自的许可和声明，详见[固件内随附的许可](addons/g7615v2-openclash/files/usr/share/doc/g7615v2/licenses/)及[补充声明](notices/)。包清单中的许可字段来自构建配方。
+
+内核使用 ZWRT 提供的 [ZX279133 NPU 微码](https://github.com/fxfall/ZWRT/blob/770b9f0ccf82e83901a3110f8c9611e4d631b44c/package/firmware/zte/flies/zx279133-npu.bin)，SHA-256 为 `056da8ecb66d8aa13248eb974a87b81ad97d96507fc5c526edbe2b98cc992b40`。该文件的独立再分发条款尚未明确，相关讨论见 [ZWRT #673](https://github.com/fxfall/ZWRT/issues/673)。本项目代码许可不覆盖该微码。

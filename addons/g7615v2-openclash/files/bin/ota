@@ -1,0 +1,182 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# G7615V2 only. No scheduler, unattended checks, arbitrary URLs or force mode.
+set -euo pipefail
+export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+base=/usr/libexec/g7615v2
+source "$base/openclash.env"
+die() { echo "ERROR $*" >&2; exit 1; }
+case "$(cat /tmp/sysinfo/board_name)" in
+    zte,g7615v2|zte,zxhn-g7615v2) ;;
+    *) die '机型不匹配' ;;
+esac
+[[ $G7615V2_BUILD =~ ^[1-9][0-9]{9}$ ]] || die '当前构建号无效'
+# QuickStart probes just "ota" for availability. Never fetch on that probe.
+action=${1:-}
+case "$action" in
+    '') exit 0 ;;
+    check) exit 1 ;; # QuickStart background checks are disabled.
+    info|address|source|manual-check|download|apply|clear) ;;
+    *) die '未知操作' ;;
+esac
+
+work=/tmp/g7615v2-ota
+mkdir -m 700 "$work" 2>/dev/null || [[ -d $work && -O $work && ! -L $work ]] || die '缓存目录异常'
+cd "$work"
+exec 9< .
+flock -n 9 || die '已有更新操作正在执行'
+trap 'rm -f -- partial key.new' EXIT
+
+validate_source() {
+    [[ $repo =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ ]] || die '请输入 GitHub 仓库地址。'
+    [[ $key =~ ^RW[A-Za-z0-9+/]{54}$ ]] || die '请填写 usign 公钥文件的第二行'
+    printf 'untrusted comment: G7615V2 release key\n%s\n' "$key" > key.new
+    fingerprint=$(usign -F -p key.new 2>/dev/null) || die 'usign 公钥格式错误'
+    mv -f key.new key.pub
+}
+clear_cache() { rm -f -- release release.sig image.bin; }
+
+if [[ $action = clear ]]; then
+    clear_cache
+    echo '已清除下载缓存，更新源设置保留。'
+    exit 0
+fi
+repo=$(uci -q get g7615ota.github.repository || :)
+key=$(uci -q get g7615ota.github.public_key || :)
+# A repository URL is a download location only. The signing key never comes
+# from a network request. Retain an existing manually enrolled pair until a
+# different repository is explicitly selected.
+default_key=$(sed -n '2p' "$base/ota-release.pub")
+if [[ -z $repo && -z $key ]]; then
+    repo=$G7615V2_REPO
+    key=$default_key
+fi
+if [[ $action = address ]]; then
+    [[ $repo =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ ]] || exit 1
+    printf 'https://github.com/%s\n' "$repo"
+    exit 0
+fi
+if [[ $action = source ]]; then
+    [[ $# = 2 ]] || die '请输入 GitHub 仓库地址。'
+    new=${2:-}
+    new=${new#https://github.com/}
+    new=${new%/}
+    case "$new" in
+        */*/*/releases/latest) die '请输入 GitHub 仓库地址。' ;;
+        */*/releases/latest) new=${new%/releases/latest} ;;
+        */*/releases) new=${new%/releases} ;;
+    esac
+    new=${new%.git}
+    if [[ ${new,,} = "${G7615V2_REPO,,}" ]]; then
+        new=$G7615V2_REPO
+        key=$default_key
+    elif [[ $repo != "$new" || -z $key ]]; then
+        key=$default_key
+    fi
+    repo=$new
+    validate_source
+    if [[ $repo = "$G7615V2_REPO" ]]; then
+        # Empty overrides follow the public key and repository in the image.
+        uci set 'g7615ota.github.repository='
+        uci set 'g7615ota.github.public_key='
+    else
+        uci set "g7615ota.github.repository=$repo"
+        uci set "g7615ota.github.public_key=$key"
+    fi
+    uci commit g7615ota
+    clear_cache
+    echo '已保存。'
+    exit 0
+fi
+if [[ $action = info ]]; then
+    echo "G7615V2 · OpenClash · 本机构建 $G7615V2_BUILD"
+    if [[ -z $repo || -z $key ]]; then
+        echo '尚未配置 GitHub 仓库与发布公钥。'
+    else
+        validate_source
+        echo "$repo · 公钥指纹 $fingerprint"
+    fi
+    exit 0
+fi
+[[ -n $repo && -n $key ]] || die '请先配置 GitHub 仓库与发布公钥'
+validate_source
+url="https://github.com/$repo/releases"
+asset=g7615v2-openclash
+
+fetch() {
+    local status
+    status=$(/usr/bin/curl -q --proto '=https' --proto-redir '=https' -fsSL --max-redirs 5 \
+        --connect-timeout 10 --max-time "$3" --max-filesize "$2" --write-out '%{http_code}' \
+        -o partial "$url/$1" 2>/dev/null) || {
+        if [[ $status = 404 && $1 = "latest/download/$asset.txt" ]]; then
+            die '暂未找到可用的更新。'
+        fi
+        die '下载失败，请检查 GitHub 连通性、系统时间、文件大小和发布文件'
+    }
+    [[ $status = 200 ]] || die 'GitHub 未返回完整的发布附件'
+    mv -f partial "$4"
+}
+verify_release() {
+    [[ -f release && -f release.sig ]] || die '请先检查更新'
+    usign -V -q -p key.pub -m release -x release.sig 2>/dev/null || die '发布清单签名无效'
+    read -r format origin board layout flavor build size digest < release || die '清单缺失'
+    [[ $format = v1 && $origin = "$repo" && $board = zte_g7615v2 &&
+       $layout = ubi-root-first-v1 && $flavor = openclash &&
+       $build =~ ^[1-9][0-9]{9}$ && $size =~ ^[1-9][0-9]{0,8}$ &&
+       $digest =~ ^[0-9a-f]{64}$ ]] || die '仓库、机型、分区方案、版本或校验值不匹配'
+    printf 'v1 %s zte_g7615v2 ubi-root-first-v1 openclash %s %s %s\n' \
+        "$repo" "$build" "$size" "$digest" | cmp -s - release || die '清单含多余内容'
+    (( size >= 1048576 && size <= 100663296 )) || die '固件大小超出本机 OTA 限制'
+    (( build >= G7615V2_BUILD )) || die '拒绝安装较旧版本'
+}
+space_check() {
+    local ram tmp needed
+    ram=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+    tmp=$(df -Pk /tmp | awk 'END {print $4}')
+    # Download plus the second copy made by the NAND upgrader, with headroom.
+    needed=$(( (size * $1 + 1023) / 1024 + 65536 ))
+    [[ $ram =~ ^[0-9]+$ && $tmp =~ ^[0-9]+$ ]] &&
+        (( ram >= needed && tmp >= needed )) || die '内存或 /tmp 空间不足，请先停止占用较高的服务'
+}
+verify_image() {
+    [[ -f image.bin && ! -L image.bin && $(wc -c < image.bin) = "$size" ]] || die '固件缺失或长度不符'
+    [[ $(sha256sum image.bin) = "$digest  image.bin" ]] || die '固件 SHA-256 不符'
+    /sbin/sysupgrade -T "$work/image.bin" >/dev/null 2>&1 || die '设备升级预检未通过，禁止写入'
+}
+
+if [[ $action = manual-check ]]; then
+    clear_cache
+    fetch "latest/download/$asset.txt" 1024 20 release
+    fetch "latest/download/$asset.txt.sig" 2048 20 release.sig
+    verify_release
+    if (( build == G7615V2_BUILD )); then
+        echo '已是当前版本。'
+        exit 0
+    fi
+    echo "AVAILABLE $build $size $digest"
+    exit 0
+fi
+verify_release
+(( build > G7615V2_BUILD )) && [[ ${2:-} = "$digest" ]] || die '版本或校验值已变化，请重新检查更新'
+if [[ $action = download ]]; then
+    rm -f -- image.bin
+    space_check 2
+    fetch "download/$asset-$build/$asset.bin" "$size" 300 image.bin
+    # Never leave a damaged or incompatible download consuming device RAM.
+    trap 'rm -f -- image.bin partial key.new' EXIT
+    verify_image
+    trap 'rm -f -- partial key.new' EXIT
+    echo "READY $build $size $digest"
+    exit 0
+fi
+[[ $action = apply && ${3:-} = --confirm ]] || die '需要明确确认升级'
+space_check 1
+verify_image
+# The child inherits the lock until sysupgrade returns. No user-supplied options.
+(
+    trap '' HUP
+    sleep 3
+    exec /sbin/sysupgrade "$work/image.bin"
+) </dev/null >upgrade.log 2>&1 &
+echo "已提交构建 $build 的保留配置升级，请保持供电，等待设备重启后重新登录。"

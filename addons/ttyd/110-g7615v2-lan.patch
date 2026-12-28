@@ -1,0 +1,21 @@
+--- a/src/server.c
++++ b/src/server.c
+@@ -534,6 +534,9 @@
+ 
+   if (strlen(iface) > 0) {
+     info.iface = iface;
++    /* Restrict the G7615V2 LAN socket to the bridge as well as its address. */
++    if (strcmp(iface, "br-lan") == 0)
++      info.bind_iface = 1;
+     if (endswith(info.iface, ".sock") || endswith(info.iface, ".socket")) {
+ #if defined(LWS_USE_UNIX_SOCK) || defined(LWS_WITH_UNIX_SOCK)
+       info.options |= LWS_SERVER_OPTION_UNIX_SOCK;
+@@ -560,7 +563,7 @@
+       info.ssl_ca_filepath = ca_path;
+       info.options |= LWS_SERVER_OPTION_REQUIRE_VALID_OPENSSL_CLIENT_CERT;
+     }
+-    info.options |= LWS_SERVER_OPTION_ALLOW_NON_SSL_ON_SSL_PORT | LWS_SERVER_OPTION_REDIRECT_HTTP_TO_HTTPS;
++    info.options |= LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT;
+   }
+ #endif
+ 

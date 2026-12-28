@@ -1,0 +1,345 @@
+image_package	installed_version	recipe_package	match	makefile	recipe_license	recipe_license_files	build_input	input_sha256
+apk-mbedtls	3.0.5-r3	apk-mbedtls	exact	package/system/apk/Makefile	GPL-2.0-only	LICENSE	apk-3.0.5.tar.zst	bdb70571302d4baeafd4558522a49ce4c834c2acb51b954a19a3eea7f20b01b7
+attr	2.5.2-r3	attr	exact	package/feeds/packages/attr/Makefile	GPL-2.0-or-later	doc/COPYING	attr-2.5.2.tar.xz	f2e97b0ab7ce293681ab701915766190d607a1dba7fae8a718138150b700a70b
+base-files	1~1face01	base-files	exact	package/base-files/Makefile	GPL-2.0			
+bash	5.3-r5	bash	exact	package/feeds/packages/bash/Makefile	GPL-3.0-or-later	COPYING	bash-5.3.tar.gz	0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba
+blkid	2.41.5-r1	blkid	exact	package/utils/util-linux/Makefile	LGPL-2.1-or-later	Documentation/licenses/COPYING.LGPL-2.1-or-later	util-linux-2.41.5.tar.xz	f586e35d320ff537aab3ffeca37e9ecd482ccbe013590db4429a414d8aa6a728
+block-mount	2026.05.23~16718b6e-r1	block-mount	exact	package/system/fstools/Makefile	GPL-2.0		fstools-2026.05.23~16718b6e.tar.zst	c266c906cc40b0422f1e74e0118f68bb123c04233dfbf4689847eba74abec4eb
+busybox	1.37.0-r8	busybox	exact	package/utils/busybox/Makefile	GPL-2.0	LICENSE archival/libarchive/bz/LICENSE	busybox-1.37.0.tar.bz2	3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4
+bzip2	1.0.8-r1	bzip2	exact	package/utils/bzip2/Makefile	bzip2-1.0.8	LICENSE	bzip2-1.0.8.tar.gz	ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269
+ca-bundle	20261130-r1	ca-bundle	exact	package/system/ca-certificates/Makefile	GPL-2.0-or-later MPL-2.0	debian/copyright	ca-certificates_20261130.tar.xz	d469c8dd18e7a86ea8eb2a6ec15b7febdcc7aaf97793dcb63b4ceecb3e9a6e20
+cgi-io	2026.07.21~31cb3c89-r1	cgi-io	exact	package/feeds/packages/cgi-io/Makefile	GPL-2.0-or-later		cgi-io-2026.07.21~31cb3c89.tar.zst	ecb2ce93b5f62d9fa35ca2b514faa5ef14e462d782bc1dd0de0e4b2ecabcec71
+coreutils	9.9-r2	coreutils	exact	package/feeds/packages/coreutils/Makefile	GPL-3.0-or-later	COPYING	coreutils-9.9.tar.xz	19bcb6ca867183c57d77155eae946c5eced88183143b45ca51ad7d26c628ca75
+coreutils-stty	9.9-r2	coreutils-stty	exact	package/feeds/packages/coreutils/Makefile	GPL-3.0-or-later	COPYING	coreutils-9.9.tar.xz	19bcb6ca867183c57d77155eae946c5eced88183143b45ca51ad7d26c628ca75
+curl	8.23.0-r1	curl	exact	package/feeds/packages/curl/Makefile	MIT	COPYING	curl-8.23.0.tar.xz	8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
+dnsmasq-full	2.93-r6	dnsmasq-full	exact	package/network/services/dnsmasq/Makefile	GPL-2.0	COPYING	dnsmasq-2.93.tar.xz	0c00d4e5c97c8306e5fb932b348b34269c9c29a0e7df0e8e82958b407092bc19
+dropbear	2026.95-r2	dropbear	exact	package/network/services/dropbear/Makefile	MIT	LICENSE libtomcrypt/LICENSE libtommath/LICENSE	dropbear-2026.95.tar.bz2	931b8ed5e8f5493951af656bf0e52164e7cc49a073f8942fabb580472680ad36
+e2fsprogs	1.47.3-r1	e2fsprogs	exact	package/utils/e2fsprogs/Makefile	GPL-2.0	NOTICE	e2fsprogs-1.47.3.tar.xz	857e6ef800feaa2bb4578fbc810214be5d3c88b072ea53c5384733a965737329
+firewall4	2025.03.17~b6e51575-r3	firewall4	exact	package/network/config/firewall4/Makefile	ISC		firewall4-2025.03.17~b6e51575.tar.zst	fb563b493411922a8fbddf6a5a6766cffa47f87621e056b8dcf38309091835eb
+fstools	2026.05.23~16718b6e-r1	fstools	exact	package/system/fstools/Makefile	GPL-2.0		fstools-2026.05.23~16718b6e.tar.zst	c266c906cc40b0422f1e74e0118f68bb123c04233dfbf4689847eba74abec4eb
+fwtool	2025.10.03~04cd252e-r1	fwtool	exact	package/system/fwtool/Makefile	GPL-2.0		fwtool-2025.10.03~04cd252e.tar.zst	d0c72a6326aa5a5ee8360b0727075643aec63febc4849ab8f13aed315115d7ab
+g7615v2-openclash	1.19.36-r1	g7615v2-openclash	exact	package/g7615v2-addons/g7615v2-openclash/Makefile	GPL-3.0-only		mihomo-linux-arm64-v1.19.36.gz	8ded8c0519e8c10cecdc0e41f1317e798c47947f7337c91a562600ab3ce60925
+getrandom	2025.10.30~6f78fa49-r1	getrandom	exact	package/system/ubox/Makefile	GPL-2.0		ubox-2025.10.30~6f78fa49.tar.zst	41c28d9152cdf2998a4d867827655548f823de9de522a113a45ed1efef97d3ae
+hostapd-common	2025.08.26~ca266cc2-r11	hostapd-common	exact	package/network/services/hostapd/Makefile	BSD-3-Clause		hostapd-2025.08.26~ca266cc2.tar.zst	59ac677093f524ff98588abd9f33805a336a6e929d6814222f0d784c854f2343
+ip-full	6.18.0-r2	ip-full	exact	package/network/utils/iproute2/Makefile	GPL-2.0		iproute2-6.18.0.tar.xz	6ba520e1975e4c50dc931eeae91ea37c198b8a173744885f8895b84325f9d456
+istoreos-files	1.0-r1	istoreos-files	exact	package/istoreos-files/Makefile	CC0-1.0			
+iw	6.17-r1	iw	exact	package/network/utils/iw/Makefile	GPL-2.0		iw-6.17.tar.xz	7d182e498289ab39b257da6780d562e415377107f50358ee5b55b8cfe40b1e33
+jansson4	2.14.1-r1	jansson	ABI	package/libs/jansson/Makefile	MIT	LICENSE	jansson-2.14.1.tar.gz	979210eaffdffbcf54cfc34d047fccde13f21b529a381df26db871d886f729a4
+jshn	2026.11.02~ff13b89e-r1	jshn	exact	package/libs/libubox/Makefile	ISC		libubox-2026.11.02~ff13b89e.tar.zst	85cd7eb507b6f48922aab16c1dd6b5ce62493dbb1c7369536b73a350c94e1a15
+jsonfilter	2026.03.16~b9034210-r1	jsonfilter	exact	package/utils/jsonfilter/Makefile	ISC		jsonfilter-2026.03.16~b9034210.tar.zst	e8616b3eee53c6dd3420a7d800337e13a61e1333dfbd8551b50ab15bafd94a0e
+kernel	7.3.10~856081a8de2df0e3d54d2888f06af791-r1	kernel	kernel	package/kernel/linux/Makefile			linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-cfg80211	7.3.10.6.18.67-r2	kmod-cfg80211	exact	package/kernel/mac80211/Makefile	GPL-2.0-only	COPYING	backports-6.18.67.tar.zst	6c73e62e94ac5c8fcf3c7494a3692744cc4dd3dfe8da2a22539639ef7f39c70e
+kmod-crypto-acompress	7.3.10-r1	kmod-crypto-acompress	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-aead	7.3.10-r1	kmod-crypto-aead	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-arc4	7.3.10-r1	kmod-crypto-arc4	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-authenc	7.3.10-r1	kmod-crypto-authenc	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-cbc	7.3.10-r1	kmod-crypto-cbc	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-ccm	7.3.10-r1	kmod-crypto-ccm	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-cmac	7.3.10-r1	kmod-crypto-cmac	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-crc32c	7.3.10-r1	kmod-crypto-crc32c	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-ctr	7.3.10-r1	kmod-crypto-ctr	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-deflate	7.3.10-r1	kmod-crypto-deflate	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-des	7.3.10-r1	kmod-crypto-des	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-echainiv	7.3.10-r1	kmod-crypto-echainiv	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-gcm	7.3.10-r1	kmod-crypto-gcm	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-geniv	7.3.10-r1	kmod-crypto-geniv	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-gf128	7.3.10-r1	kmod-crypto-gf128	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-ghash	7.3.10-r1	kmod-crypto-ghash	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-hash	7.3.10-r1	kmod-crypto-hash	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-hmac	7.3.10-r1	kmod-crypto-hmac	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-kpp	7.3.10-r1	kmod-crypto-kpp	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-lib-chacha20	7.3.10-r1	kmod-crypto-lib-chacha20	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-lib-chacha20poly1305	7.3.10-r1	kmod-crypto-lib-chacha20poly1305	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-lib-curve25519	7.3.10-r1	kmod-crypto-lib-curve25519	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-lib-poly1305	7.3.10-r1	kmod-crypto-lib-poly1305	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-manager	7.3.10-r1	kmod-crypto-manager	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-md5	7.3.10-r1	kmod-crypto-md5	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-null	7.3.10-r1	kmod-crypto-null	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-rng	7.3.10-r1	kmod-crypto-rng	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-seqiv	7.3.10-r1	kmod-crypto-seqiv	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-sha1	7.3.10-r1	kmod-crypto-sha1	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-sha3	7.3.10-r1	kmod-crypto-sha3	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-sha512	7.3.10-r1	kmod-crypto-sha512	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-crypto-user	7.3.10-r1	kmod-crypto-user	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-gpio-button-hotplug	7.3.10-r5	kmod-gpio-button-hotplug	exact	package/kernel/gpio-button-hotplug/Makefile	GPL-2.0			
+kmod-gre	7.3.10-r1	kmod-gre	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-gre6	7.3.10-r1	kmod-gre6	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-hwmon-core	7.3.10-r1	kmod-hwmon-core	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-i2c-algo-bit	7.3.10-r1	kmod-i2c-algo-bit	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-i2c-core	7.3.10-r1	kmod-i2c-core	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-i2c-gpio	7.3.10-r1	kmod-i2c-gpio	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-inet-diag	7.3.10-r1	kmod-inet-diag	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-ip6-tunnel	7.3.10-r1	kmod-ip6-tunnel	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-ipip	7.3.10-r1	kmod-ipip	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-ipsec	7.3.10-r1	kmod-ipsec	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-ipsec4	7.3.10-r1	kmod-ipsec4	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-ipsec6	7.3.10-r1	kmod-ipsec6	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-iptunnel	7.3.10-r1	kmod-iptunnel	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-iptunnel4	7.3.10-r1	kmod-iptunnel4	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-iptunnel6	7.3.10-r1	kmod-iptunnel6	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-leds-pwm	7.3.10-r1	kmod-leds-pwm	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-lib-crc-ccitt	7.3.10-r1	kmod-lib-crc-ccitt	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-lib-crc32c	7.3.10-r1	kmod-lib-crc32c	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-lib-zlib-deflate	7.3.10-r1	kmod-lib-zlib-deflate	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-lib-zlib-inflate	7.3.10-r1	kmod-lib-zlib-inflate	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-libphy	7.3.10-r1	kmod-libphy	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-mac80211	7.3.10.6.18.67-r2	kmod-mac80211	exact	package/kernel/mac80211/Makefile	GPL-2.0-only	COPYING	backports-6.18.67.tar.zst	6c73e62e94ac5c8fcf3c7494a3692744cc4dd3dfe8da2a22539639ef7f39c70e
+kmod-md-mod	7.3.10-r1	kmod-md-mod	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-md-raid0	7.3.10-r1	kmod-md-raid0	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-md-raid1	7.3.10-r1	kmod-md-raid1	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-md-raid10	7.3.10-r1	kmod-md-raid10	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-mt76-connac	7.3.10.2026.09.01~be5ce791-r9	kmod-mt76-connac	exact	package/kernel/mt76/Makefile	BSD-3-Clause-Clear		mt76-2026.09.01~be5ce791.tar.zst	d1d0f7588c5b9ceafcac341ce19dd206ed9ec106847e672ab77e48bacb57f81a
+kmod-mt76-core	7.3.10.2026.09.01~be5ce791-r9	kmod-mt76-core	exact	package/kernel/mt76/Makefile	BSD-3-Clause-Clear		mt76-2026.09.01~be5ce791.tar.zst	d1d0f7588c5b9ceafcac341ce19dd206ed9ec106847e672ab77e48bacb57f81a
+kmod-mt7915e	7.3.10.2026.09.01~be5ce791-r9	kmod-mt7915e	exact	package/kernel/mt76/Makefile	BSD-3-Clause-Clear		mt76-2026.09.01~be5ce791.tar.zst	d1d0f7588c5b9ceafcac341ce19dd206ed9ec106847e672ab77e48bacb57f81a
+kmod-mt7916-firmware	7.3.10.2026.09.01~be5ce791-r9	kmod-mt7916-firmware	exact	package/kernel/mt76/Makefile	BSD-3-Clause-Clear		mt76-2026.09.01~be5ce791.tar.zst	d1d0f7588c5b9ceafcac341ce19dd206ed9ec106847e672ab77e48bacb57f81a
+kmod-nf-conntrack	7.3.10-r1	kmod-nf-conntrack	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nf-conntrack-netlink	7.3.10-r1	kmod-nf-conntrack-netlink	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nf-conntrack6	7.3.10-r1	kmod-nf-conntrack6	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nf-flow	7.3.10-r1	kmod-nf-flow	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nf-log	7.3.10-r1	kmod-nf-log	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nf-log6	7.3.10-r1	kmod-nf-log6	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nf-nat	7.3.10-r1	kmod-nf-nat	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nf-nat6	7.3.10-r1	kmod-nf-nat6	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nf-reject	7.3.10-r1	kmod-nf-reject	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nf-reject6	7.3.10-r1	kmod-nf-reject6	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nf-socket	7.3.10-r1	kmod-nf-socket	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nf-tproxy	7.3.10-r1	kmod-nf-tproxy	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nfnetlink	7.3.10-r1	kmod-nfnetlink	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nft-core	7.3.10-r1	kmod-nft-core	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nft-fib	7.3.10-r1	kmod-nft-fib	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nft-nat	7.3.10-r1	kmod-nft-nat	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nft-offload	7.3.10-r1	kmod-nft-offload	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nft-socket	7.3.10-r1	kmod-nft-socket	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nft-tproxy	7.3.10-r1	kmod-nft-tproxy	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nft-xfrm	7.3.10-r1	kmod-nft-xfrm	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-nls-base	7.3.10-r1	kmod-nls-base	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-phylink	7.3.10-r1	kmod-phylink	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-ppp	7.3.10-r1	kmod-ppp	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-pppoe	7.3.10-r1	kmod-pppoe	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-pppox	7.3.10-r1	kmod-pppox	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-pps	7.3.10-r1	kmod-pps	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-ptp	7.3.10-r1	kmod-ptp	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-sit	7.3.10-r1	kmod-sit	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-slhc	7.3.10-r1	kmod-slhc	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-thermal	7.3.10-r1	kmod-thermal	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-tun	7.3.10-r1	kmod-tun	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-udptunnel4	7.3.10-r1	kmod-udptunnel4	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-udptunnel6	7.3.10-r1	kmod-udptunnel6	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-usb-common	7.3.10-r1	kmod-usb-common	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-usb-core	7.3.10-r1	kmod-usb-core	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-usb-xhci-hcd	7.3.10-r1	kmod-usb-xhci-hcd	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-usb3	7.3.10-r1	kmod-usb3	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-vxlan	7.3.10-r1	kmod-vxlan	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-wireguard	7.3.10-r1	kmod-wireguard	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-xfrm-interface	7.3.10-r1	kmod-xfrm-interface	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-zte-direct-ge	7.3.10-r1	kmod-zte-direct-ge	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-zte-fnoffload	7.3.10-r1	kmod-zte-fnoffload	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-zte-npu	7.3.10-r1	kmod-zte-npu	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-zte-npu-pon	7.3.10-r1	kmod-zte-npu-pon	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+kmod-zte-zx279201	7.3.10-r1	kmod-zte-zx279201	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.3.10.tar.xz	42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+libacl	2.3.2-r2	libacl	exact	package/feeds/packages/acl/Makefile	LGPL-2.1 GPL-2.0	doc/COPYING doc/COPYING.LGPL	acl-2.3.2.tar.xz	97203a72cae99ab89a067fe2210c1cbf052bc492b479eca7d226d9830883b0bd
+libattr	2.5.2-r3	libattr	exact	package/feeds/packages/attr/Makefile	LGPL-2.1-or-later	doc/COPYING.LGPL	attr-2.5.2.tar.xz	f2e97b0ab7ce293681ab701915766190d607a1dba7fae8a718138150b700a70b
+libblkid1	2.41.5-r1	libblkid	ABI	package/utils/util-linux/Makefile	LGPL-2.1-or-later	Documentation/licenses/COPYING.LGPL-2.1-or-later	util-linux-2.41.5.tar.xz	f586e35d320ff537aab3ffeca37e9ecd482ccbe013590db4429a414d8aa6a728
+libblobmsg-json20260213	2026.11.02~ff13b89e-r1	libblobmsg-json	ABI	package/libs/libubox/Makefile	ISC		libubox-2026.11.02~ff13b89e.tar.zst	85cd7eb507b6f48922aab16c1dd6b5ce62493dbb1c7369536b73a350c94e1a15
+libbpf1	1.6.2-r1	libbpf	ABI	package/libs/libbpf/Makefile	LGPL-2.1 OR BSD-2-Clause		libbpf-1.6.2.tar.zst	9620f45b4fc0ee5e0f43502634fe48fbcb34ab49d2553b7275fa92f7e02d3dc7
+libbz2-1.0	1.0.8-r1	libbz2	ABI	package/utils/bzip2/Makefile	bzip2-1.0.8	LICENSE	bzip2-1.0.8.tar.gz	ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269
+libc	1.2.5-r5	libc	exact	package/libs/toolchain/Makefile	GPL-3.0-with-GCC-exception		musl-1.2.5.tar.gz	a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
+libcap	2.69-r1	libcap	exact	package/libs/libcap/Makefile	GPL-2.0-only	License	libcap-2.69.tar.xz	f311f8f3dad84699d0566d1d6f7ec943a9298b28f714cae3c931dfd57492d7eb
+libcomerr0	1.47.3-r1	libcomerr	ABI	package/utils/e2fsprogs/Makefile	GPL-2.0	NOTICE	e2fsprogs-1.47.3.tar.xz	857e6ef800feaa2bb4578fbc810214be5d3c88b072ea53c5384733a965737329
+libcurl4	8.23.0-r1	libcurl	ABI	package/feeds/packages/curl/Makefile	MIT	COPYING	curl-8.23.0.tar.xz	8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
+libe2p2	1.47.3-r1	libe2p	ABI	package/utils/e2fsprogs/Makefile	GPL-2.0	NOTICE	e2fsprogs-1.47.3.tar.xz	857e6ef800feaa2bb4578fbc810214be5d3c88b072ea53c5384733a965737329
+libelf1	0.192-r1	libelf	ABI	package/libs/elfutils/Makefile	GPL-2.0-or-later OR LGPL-3.0-or-later	COPYING COPYING-GPLV2 COPYING-LGPLV3	elfutils-0.192.tar.bz2	616099beae24aba11f9b63d86ca6cc8d566d968b802391334c91df54eab416b4
+libext2fs2	1.47.3-r1	libext2fs	ABI	package/utils/e2fsprogs/Makefile	GPL-2.0	NOTICE	e2fsprogs-1.47.3.tar.xz	857e6ef800feaa2bb4578fbc810214be5d3c88b072ea53c5384733a965737329
+libgcc1	14.3.0-r5	libgcc	ABI	package/libs/toolchain/Makefile	GPL-3.0-with-GCC-exception		gcc-14.3.0.tar.xz	e0dc77297625631ac8e50fa92fffefe899a4eb702592da5c32ef04e2293aca3a
+libgmp10	6.3.0-r2	libgmp	ABI	package/libs/gmp/Makefile	GPL-2.0-or-later		gmp-6.3.0.tar.gz	e56fd59d76810932a0555aa15a14b61c16bed66110d3c75cc2ac49ddaa9ab24c
+libiwinfo-data	2026.12.16~fddb8642-r1	libiwinfo-data	exact	package/network/utils/iwinfo/Makefile	GPL-2.0		libiwinfo-2026.12.16~fddb8642.tar.zst	9ceaf9c84fe8fe7baae2ec0e751f9d6bc94e0f3520faae80e2ade1da13bceae9
+libiwinfo20230701	2026.12.16~fddb8642-r1	libiwinfo	ABI	package/network/utils/iwinfo/Makefile	GPL-2.0		libiwinfo-2026.12.16~fddb8642.tar.zst	9ceaf9c84fe8fe7baae2ec0e751f9d6bc94e0f3520faae80e2ade1da13bceae9
+libjson-c5	0.18-r1	libjson-c	ABI	package/libs/libjson-c/Makefile	MIT	COPYING	json-c-0.18-nodoc.tar.gz	602cdefc1d2aab8318fc0814b7ce7d59e72514d4276ca3eff92f35f86cf1c160
+libjson-script20260213	2026.11.02~ff13b89e-r1	libjson-script	ABI	package/libs/libubox/Makefile	ISC		libubox-2026.11.02~ff13b89e.tar.zst	85cd7eb507b6f48922aab16c1dd6b5ce62493dbb1c7369536b73a350c94e1a15
+liblua5.1.5	5.1.5-r11	liblua	ABI	package/utils/lua/Makefile	MIT	COPYRIGHT	lua-5.1.5.tar.gz	2640fc56a795f29d28ef15e13c34a47e223960b0240e8cb0a82d9b0738695333
+liblucihttp-lua	2023.03.15~9b5b683f-r1	liblucihttp-lua	exact	package/feeds/luci/lucihttp/Makefile	ISC	LICENSE	lucihttp-2023.03.15~9b5b683f.tar.zst	dc054c1ed2b90ae6a97080f999e8571770e9ed86aa0100bbc1bdab820c78f10b
+liblucihttp-ucode	2023.03.15~9b5b683f-r1	liblucihttp-ucode	exact	package/feeds/luci/lucihttp/Makefile	ISC	LICENSE	lucihttp-2023.03.15~9b5b683f.tar.zst	dc054c1ed2b90ae6a97080f999e8571770e9ed86aa0100bbc1bdab820c78f10b
+liblucihttp0	2023.03.15~9b5b683f-r1	liblucihttp	ABI	package/feeds/luci/lucihttp/Makefile	ISC	LICENSE	lucihttp-2023.03.15~9b5b683f.tar.zst	dc054c1ed2b90ae6a97080f999e8571770e9ed86aa0100bbc1bdab820c78f10b
+liblzma	5.8.5-r1	liblzma	exact	package/feeds/packages/xz/Makefile	Public-Domain LGPL-2.1-or-later 0BSD	COPYING	xz-5.8.5.tar.bz2	68510a9bfaf7ab6b76d2020dcbe1500d8d242b2f5fcb1402e18d31e3b8b58273
+libmbedtls21	3.6.8-r2	libmbedtls	ABI	package/libs/mbedtls/Makefile	GPL-2.0-or-later	LICENSE	mbedtls-3.6.8.tar.bz2	bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b
+libmnl0	1.0.5-r1	libmnl	ABI	package/libs/libmnl/Makefile	LGPL-2.1+		libmnl-1.0.5.tar.bz2	274b9b919ef3152bfb3da3a13c950dd60d6e2bcd54230ffeca298d03b40d0525
+libmount1	2.41.5-r1	libmount	ABI	package/utils/util-linux/Makefile	LGPL-2.1-or-later	Documentation/licenses/COPYING.LGPL-2.1-or-later	util-linux-2.41.5.tar.xz	f586e35d320ff537aab3ffeca37e9ecd482ccbe013590db4429a414d8aa6a728
+libncurses6	6.4-r3	libncurses	ABI	package/libs/ncurses/Makefile	MIT	README	ncurses-6.4.tar.gz	6931283d9ac87c5073f30b6290c4c75f21632bb4fc3603ac8100812bed248159
+libnetfilter-conntrack3	1.1.0-r1	libnetfilter-conntrack	ABI	package/libs/libnetfilter-conntrack/Makefile	GPL-2.0-or-later	COPYING	libnetfilter_conntrack-1.1.0.tar.xz	67edcb4eb826c2f8dc98af08dabff68f3b3d0fe6fb7d9d0ac1ee7ecce0fe694e
+libnettle8	3.10.2-r1	libnettle	ABI	package/libs/nettle/Makefile	GPL-2.0-or-later	COPYING.LESSERv3 COPYINGv2 COPYINGv3	nettle-3.10.2.tar.gz	fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5
+libnfnetlink0	1.0.2-r1	libnfnetlink	ABI	package/libs/libnfnetlink/Makefile	GPL-2.0+		libnfnetlink-1.0.2.tar.bz2	b064c7c3d426efb4786e60a8e6859b82ee2f2c5e49ffeea640cfe4fe33cbc376
+libnftnl11	1.3.1-r2	libnftnl	ABI	package/libs/libnftnl/Makefile	GPL-2.0-or-later	COPYING	libnftnl-1.3.1.tar.xz	607da28dba66fbdeccf8ef1395dded9077e8d19f2995f9a4d45a9c2f0bcffba8
+libnghttp2-14	1.70.0-r1	libnghttp2	ABI	package/feeds/packages/nghttp2/Makefile	MIT	COPYING	nghttp2-1.70.0.tar.xz	e05cb1388eaca3830aded4ccf20044b6e1ac1a61411dcca11b0437c4285c8bc2
+libnl-tiny1	2025.12.02~40493a65-r1	libnl-tiny	ABI	package/libs/libnl-tiny/Makefile	LGPL-2.1		libnl-tiny-2025.12.02~40493a65.tar.zst	b45c72c26961fa6eafc14f73693c2fe463912c4cb0488ccea232d61b425c60d5
+libopenssl-conf	3.5.10-r2	libopenssl-conf	exact	package/libs/openssl/Makefile	Apache-2.0	LICENSE.txt	openssl-3.5.10.tar.gz	809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+libopenssl3	3.5.10-r2	libopenssl	ABI	package/libs/openssl/Makefile	Apache-2.0	LICENSE.txt	openssl-3.5.10.tar.gz	809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+libparted	3.6-r3	libparted	exact	package/feeds/packages/parted/Makefile	GPL-3.0-or-later	COPYING	parted-3.6.tar.xz	3b43dbe33cca0f9a18601ebab56b7852b128ec1a3df3a9b30ccde5e73359e612
+libpthread	1.2.5-r5	libpthread	exact	package/libs/toolchain/Makefile	GPL-3.0-with-GCC-exception		musl-1.2.5.tar.gz	a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
+libreadline8	8.3-r1	libreadline	ABI	package/libs/readline/Makefile	GPL-3.0-or-later	COPYING	readline-8.3.tar.gz	fe5383204467828cd495ee8d1d3c037a7eba1389c22bc6a041f627976f9061cc
+librt	1.2.5-r5	librt	exact	package/libs/toolchain/Makefile	GPL-3.0-with-GCC-exception		musl-1.2.5.tar.gz	a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
+libruby3.4	3.4.13-r1	libruby	ABI	package/feeds/packages/ruby/Makefile	BSD-2-Clause	COPYING	ruby-3.4.13.tar.gz	d0d3bf3dd8c224a3c3b7ecd816a0f1b2cbcf4f87b5afcbdbe91d3fef177f351a
+libsmartcols1	2.41.5-r1	libsmartcols	ABI	package/utils/util-linux/Makefile	LGPL-2.1-or-later	Documentation/licenses/COPYING.LGPL-2.1-or-later	util-linux-2.41.5.tar.xz	f586e35d320ff537aab3ffeca37e9ecd482ccbe013590db4429a414d8aa6a728
+libss2	1.47.3-r1	libss	ABI	package/utils/e2fsprogs/Makefile	GPL-2.0	NOTICE	e2fsprogs-1.47.3.tar.xz	857e6ef800feaa2bb4578fbc810214be5d3c88b072ea53c5384733a965737329
+libstdcpp6	14.3.0-r5	libstdcpp	ABI	package/libs/toolchain/Makefile	GPL-3.0-with-GCC-exception		gcc-14.3.0.tar.xz	e0dc77297625631ac8e50fa92fffefe899a4eb702592da5c32ef04e2293aca3a
+libubox20260213	2026.11.02~ff13b89e-r1	libubox	ABI	package/libs/libubox/Makefile	ISC		libubox-2026.11.02~ff13b89e.tar.zst	85cd7eb507b6f48922aab16c1dd6b5ce62493dbb1c7369536b73a350c94e1a15
+libubus-lua	2026.06.28~24864e78-r2	libubus-lua	exact	package/system/ubus/Makefile	LGPL-2.1		ubus-2026.06.28~24864e78.tar.zst	33072c12e6d9a1fd59e3774f029575df61393b5a465486726609ff59314b8a84
+libubus20251202	2026.06.28~24864e78-r2	libubus	ABI	package/system/ubus/Makefile	LGPL-2.1		ubus-2026.06.28~24864e78.tar.zst	33072c12e6d9a1fd59e3774f029575df61393b5a465486726609ff59314b8a84
+libuci-lua	2025.12.02~66127cd7-r2	libuci-lua	exact	package/system/uci/Makefile	LGPL-2.1		uci-2025.12.02~66127cd7.tar.zst	ff23a9825aeac8da14a7142e985d598043c0287a463279f24863c580622bf18d
+libuci20250120	2025.12.02~66127cd7-r2	libuci	ABI	package/system/uci/Makefile	LGPL-2.1		uci-2025.12.02~66127cd7.tar.zst	ff23a9825aeac8da14a7142e985d598043c0287a463279f24863c580622bf18d
+libuclient20201210	2026.06.07~daad21fa-r2	libuclient	ABI	package/libs/uclient/Makefile	ISC		uclient-2026.06.07~daad21fa.tar.zst	35c51545ee092b816249799d283838ffba904292636c495818d864c56b554fe0
+libucode20230711	2026.07.09~b885dd0f-r5	libucode	ABI	package/utils/ucode/Makefile	ISC		ucode-2026.07.09~b885dd0f.tar.zst	654ba9dc8714aa8caf75ef422962fb465c2b21c8fbe4518a47f9de391cce6e71
+libudebug	2026.01.16~875e1a7a	libudebug	exact	package/libs/udebug/Makefile	GPL-2.0		udebug-2026.01.16~875e1a7a.tar.zst	3e311a05ddc9f2641d3bda4b83a3c70a80a03b4de5cae663d1b8be336fe8c878
+libustream-mbedtls20201210	2026.03.01~99f1c0db-r2	libustream-mbedtls	ABI	package/libs/ustream-ssl/Makefile	ISC		ustream-ssl-2026.03.01~99f1c0db.tar.zst	631ce829a510895cdf0bcfa48970e963e6c910ccd09718b90d85e455ec35f290
+libuuid1	2.41.5-r1	libuuid	ABI	package/utils/util-linux/Makefile	BSD-3-Clause	Documentation/licenses/COPYING.BSD-3-Clause	util-linux-2.41.5.tar.xz	f586e35d320ff537aab3ffeca37e9ecd482ccbe013590db4429a414d8aa6a728
+libuv1	1.48.0-r1	libuv	ABI	package/feeds/packages/libuv/Makefile	MIT	LICENSE	libuv-v1.48.0.tar.gz	7f1db8ac368d89d1baf163bac1ea5fe5120697a73910c8ae6b2fffb3551d59fb
+libwebsockets-full	4.4.1-r1	libwebsockets-full	exact	package/feeds/packages/libwebsockets/Makefile	MIT	LICENSE	libwebsockets-4.4.1.tar.gz	472e6cfa77b6f80ff2cc176bc59f6cb2856df7e30e8f31afcbd1fc94ffd2f828
+libyaml	0.2.5-r2	libyaml	exact	package/feeds/packages/yaml/Makefile	MIT	License	yaml-0.2.5.tar.gz	c642ae9b75fee120b2d96c712538bd2cf283228d2337df2cf2988e3c02678ef4
+libzstd	1.5.7-r1	libzstd	exact	package/feeds/packages/zstd/Makefile	GPL-2.0-or-later	COPYING	zstd-1.5.7.tar.gz	eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+logd	2025.10.30~6f78fa49-r1	logd	exact	package/system/ubox/Makefile	GPL-2.0		ubox-2025.10.30~6f78fa49.tar.zst	41c28d9152cdf2998a4d867827655548f823de9de522a113a45ed1efef97d3ae
+lsblk	2.41.5-r1	lsblk	exact	package/utils/util-linux/Makefile	GPL-2.0-or-later	Documentation/licenses/COPYING.GPL-2.0-or-later	util-linux-2.41.5.tar.xz	f586e35d320ff537aab3ffeca37e9ecd482ccbe013590db4429a414d8aa6a728
+lua	5.1.5-r11	lua	exact	package/utils/lua/Makefile	MIT	COPYRIGHT	lua-5.1.5.tar.gz	2640fc56a795f29d28ef15e13c34a47e223960b0240e8cb0a82d9b0738695333
+luci	26.356.49588~826749d	luci	exact	package/feeds/luci/luci/Makefile	Apache-2.0			
+luci-app-firewall	26.356.49588~826749d	luci-app-firewall	exact	package/feeds/luci/luci-app-firewall/Makefile	Apache-2.0			
+luci-app-openclash	0.48.002	luci-app-openclash	exact	package/g7615v2-addons/luci-app-openclash/Makefile			openclash-e553e82e01.tar.gz	bbdbdbc3959ed55270b42d4a5d04fce835684567bfef35a15a472a3ab84ada6c
+luci-app-package-manager	26.356.49588~826749d	luci-app-package-manager	exact	package/feeds/luci/luci-app-package-manager/Makefile	Apache-2.0			
+luci-app-quickstart	0.18.0-r1	luci-app-quickstart	exact	package/feeds/linkease_nas_luci/luci-app-quickstart/Makefile				
+luci-app-store	0.2.1-r1	luci-app-store	exact	package/feeds/store/luci-app-store/Makefile			istore-ui-v0.2.0-2.tar.gz	9aec741aa5675347bc5a818acb285901bddf309af8ae402dd898336751de38be
+luci-app-zte-fttr	1.0.0-r13	luci-app-zte-fttr	exact	package/zte/luci-app-zte-fttr/Makefile	GPL-2.0-only			
+luci-app-zte-pon	3.0.0-r44	luci-app-zte-pon	exact	package/zte/luci-app-zte-pon/Makefile	GPL-2.0-only			
+luci-base	26.356.49588~826749d	luci-base	exact	package/feeds/luci/luci-base/Makefile	Apache-2.0	LICENSE NOTICE		
+luci-compat	26.356.49588~826749d	luci-compat	exact	package/feeds/luci/luci-compat/Makefile	Apache-2.0			
+luci-i18n-argon-zh-cn	26.225.13967~138463c	luci-i18n-argon-zh-cn	exact	package/feeds/third/luci-theme-argon/Makefile				
+luci-i18n-base-zh-cn	26.356.49588~826749d	luci-i18n-base-zh-cn	exact	package/feeds/luci/luci-base/Makefile	Apache-2.0	LICENSE NOTICE		
+luci-i18n-firewall-zh-cn	26.356.49588~826749d	luci-i18n-firewall-zh-cn	exact	package/feeds/luci/luci-app-firewall/Makefile	Apache-2.0			
+luci-i18n-package-manager-zh-cn	26.356.49588~826749d	luci-i18n-package-manager-zh-cn	exact	package/feeds/luci/luci-app-package-manager/Makefile	Apache-2.0			
+luci-i18n-quickstart-zh-cn	26.357.24799~4435afb	luci-i18n-quickstart-zh-cn	exact	package/feeds/linkease_nas_luci/luci-app-quickstart/Makefile				
+luci-i18n-zte-pon-zh-cn	0	luci-i18n-zte-pon-zh-cn	exact	package/zte/luci-app-zte-pon/Makefile	GPL-2.0-only			
+luci-lib-base	26.356.49588~826749d	luci-lib-base	exact	package/feeds/luci/luci-lib-base/Makefile	Apache-2.0			
+luci-lib-ip	26.356.49588~826749d	luci-lib-ip	exact	package/feeds/luci/luci-lib-ip/Makefile	Apache-2.0			
+luci-lib-jsonc	26.356.49588~826749d	luci-lib-jsonc	exact	package/feeds/luci/luci-lib-jsonc/Makefile	Apache-2.0			
+luci-lib-nixio	26.356.49588~826749d	luci-lib-nixio	exact	package/feeds/luci/luci-lib-nixio/Makefile	Apache-2.0			
+luci-lib-taskd	1.0.26	luci-lib-taskd	exact	package/feeds/store/luci-lib-taskd/Makefile				
+luci-lib-uqr	26.356.49588~826749d	luci-lib-uqr	exact	package/feeds/luci/luci-lib-uqr/Makefile	MIT			
+luci-lib-xterm	4.18.0	luci-lib-xterm	exact	package/feeds/store/luci-lib-xterm/Makefile	MIT			
+luci-light	26.356.49588~826749d	luci-light	exact	package/feeds/luci/luci-light/Makefile	Apache-2.0			
+luci-lua-runtime	26.356.49588~826749d	luci-lua-runtime	exact	package/feeds/luci/luci-lua-runtime/Makefile	Apache-2.0			
+luci-mod-admin-full	26.356.49588~826749d	luci-mod-admin-full	exact	package/feeds/luci/luci-mod-admin-full/Makefile	Apache-2.0			
+luci-mod-network	26.356.49588~826749d	luci-mod-network	exact	package/feeds/luci/luci-mod-network/Makefile	Apache-2.0			
+luci-mod-status	26.356.49588~826749d	luci-mod-status	exact	package/feeds/luci/luci-mod-status/Makefile	Apache-2.0			
+luci-mod-system	26.356.49588~826749d	luci-mod-system	exact	package/feeds/luci/luci-mod-system/Makefile	Apache-2.0			
+luci-proto-ipv6	26.356.49588~826749d	luci-proto-ipv6	exact	package/feeds/luci/luci-proto-ipv6/Makefile	Apache-2.0			
+luci-proto-ppp	26.356.49588~826749d	luci-proto-ppp	exact	package/feeds/luci/luci-proto-ppp/Makefile	Apache-2.0			
+luci-theme-argon	2.2.12.4-r20260813	luci-theme-argon	exact	package/feeds/third/luci-theme-argon/Makefile				
+luci-theme-bootstrap	26.356.49588~826749d	luci-theme-bootstrap	exact	package/feeds/luci/luci-theme-bootstrap/Makefile	Apache-2.0			
+mdadm	4.3-r3	mdadm	exact	package/utils/mdadm/Makefile			mdadm-4.3.tar.xz	416727ae1f1080ea6e3090cea36dd076826fc369151e36ab736557ba92196f9f
+mount-utils	2.41.5-r1	mount-utils	exact	package/utils/util-linux/Makefile	GPL-2.0-or-later	Documentation/licenses/COPYING.GPL-2.0-or-later	util-linux-2.41.5.tar.xz	f586e35d320ff537aab3ffeca37e9ecd482ccbe013590db4429a414d8aa6a728
+mtd	27	mtd	exact	package/system/mtd/Makefile	GPL-2.0+			
+nand-utils	2.3.0-r1	nand-utils	exact	package/utils/mtd-utils/Makefile	GPLv2		mtd-utils-2.3.0.tar.bz2	2db102908b232406ccb20719c0f43b61196aef4534493419fbf98a273c598c10
+netifd	2026.02.26~cbb83a18-r2	netifd	exact	package/network/config/netifd/Makefile	GPL-2.0		netifd-2026.02.26~cbb83a18.tar.zst	3fdfcd46ed319b38b79af708bd0d14c11471b8ed9e0bcfa120858a9db07423f8
+nftables-json	1.1.6-r3	nftables-json	exact	package/network/utils/nftables/Makefile	GPL-2.0	COPYING	nftables-1.1.6.tar.xz	372931bda8556b310636a2f9020adc710f9bab66f47efe0ce90bff800ac2530c
+odhcp6c	2026.06.27~10a52220-r8	odhcp6c	exact	package/network/ipv6/odhcp6c/Makefile	GPL-2.0		odhcp6c-2026.06.27~10a52220.tar.zst	2194569b6899febaa70070e19b9849737952e2f96edf02d3bd504c6e76160ce4
+odhcpd-ipv6only	2026.12.14~f2d9ebda-r1	odhcpd-ipv6only	exact	package/network/services/odhcpd/Makefile	GPL-2.0		odhcpd-2026.12.14~f2d9ebda.tar.zst	b4a6f6754ac36696f3488781c061db1832385186cc60e54a0ee07d817a2cae23
+openssl-util	3.5.10-r2	openssl-util	exact	package/libs/openssl/Makefile	Apache-2.0	LICENSE.txt	openssl-3.5.10.tar.gz	809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+openwrt-keyring	2025.12.10~f0670054-r1	openwrt-keyring	exact	package/system/openwrt-keyring/Makefile	GPL-2.0		openwrt-keyring-2025.12.10~f0670054.tar.zst	a8e0c09678109c576a54ed5101ac83131015533da899c10d9e276c200cf97b1b
+parted	3.6-r3	parted	exact	package/feeds/packages/parted/Makefile	GPL-3.0-or-later	COPYING	parted-3.6.tar.xz	3b43dbe33cca0f9a18601ebab56b7852b128ec1a3df3a9b30ccde5e73359e612
+ppp	2.5.2-r5	ppp	exact	package/network/services/ppp/Makefile	BSD-4-Clause		ppp-2.5.2.tar.zst	381668ce1547afeaf599f08ae37935bfd3d5841747c62bca5a870c11e3e9bedb
+ppp-mod-pppoe	2.5.2-r5	ppp-mod-pppoe	exact	package/network/services/ppp/Makefile	BSD-4-Clause		ppp-2.5.2.tar.zst	381668ce1547afeaf599f08ae37935bfd3d5841747c62bca5a870c11e3e9bedb
+procd	2026.03.13~58eb263d-r2	procd	exact	package/system/procd/Makefile	GPL-2.0		procd-2026.03.13~58eb263d.tar.zst	8bd86938479609045e1ceebed904e4f5cb96fdb38220d41c3579b7e764fbb05b
+procd-seccomp	2026.03.13~58eb263d-r2	procd-seccomp	exact	package/system/procd/Makefile	GPL-2.0		procd-2026.03.13~58eb263d.tar.zst	8bd86938479609045e1ceebed904e4f5cb96fdb38220d41c3579b7e764fbb05b
+procd-ujail	2026.03.13~58eb263d-r2	procd-ujail	exact	package/system/procd/Makefile	GPL-2.0		procd-2026.03.13~58eb263d.tar.zst	8bd86938479609045e1ceebed904e4f5cb96fdb38220d41c3579b7e764fbb05b
+quickstart	0.18.0-r1	quickstart	exact	package/feeds/linkease_nas/quickstart/Makefile			quickstart-binary-0.18.0.tar.gz	a5150f21a1aaff485122761e0504f10a7f6cb367be3bc5907d42606876dc7f76
+resize2fs	1.47.3-r1	resize2fs	exact	package/utils/e2fsprogs/Makefile	GPL-2.0	NOTICE	e2fsprogs-1.47.3.tar.xz	857e6ef800feaa2bb4578fbc810214be5d3c88b072ea53c5384733a965737329
+rpcd	2026.10.04~d99f703e-r2	rpcd	exact	package/system/rpcd/Makefile	ISC		rpcd-2026.10.04~d99f703e.tar.zst	01eed566d6d5f54460225ccfa93a572bca66ca8b1458b947060bf00d360f65b4
+rpcd-mod-file	2026.10.04~d99f703e-r2	rpcd-mod-file	exact	package/system/rpcd/Makefile	ISC		rpcd-2026.10.04~d99f703e.tar.zst	01eed566d6d5f54460225ccfa93a572bca66ca8b1458b947060bf00d360f65b4
+rpcd-mod-iwinfo	2026.10.04~d99f703e-r2	rpcd-mod-iwinfo	exact	package/system/rpcd/Makefile	ISC		rpcd-2026.10.04~d99f703e.tar.zst	01eed566d6d5f54460225ccfa93a572bca66ca8b1458b947060bf00d360f65b4
+rpcd-mod-luci	20240305-r1	rpcd-mod-luci	exact	package/feeds/luci/rpcd-mod-luci/Makefile	Apache-2.0			
+rpcd-mod-rrdns	20170710	rpcd-mod-rrdns	exact	package/feeds/luci/rpcd-mod-rrdns/Makefile	Apache-2.0			
+rpcd-mod-ucode	2026.10.04~d99f703e-r2	rpcd-mod-ucode	exact	package/system/rpcd/Makefile	ISC		rpcd-2026.10.04~d99f703e.tar.zst	01eed566d6d5f54460225ccfa93a572bca66ca8b1458b947060bf00d360f65b4
+ruby	3.4.13-r1	ruby	exact	package/feeds/packages/ruby/Makefile	BSD-2-Clause	COPYING	ruby-3.4.13.tar.gz	d0d3bf3dd8c224a3c3b7ecd816a0f1b2cbcf4f87b5afcbdbe91d3fef177f351a
+ruby-bigdecimal	3.4.13-r1	ruby-bigdecimal	exact	package/feeds/packages/ruby/Makefile	BSD-2-Clause	COPYING	ruby-3.4.13.tar.gz	d0d3bf3dd8c224a3c3b7ecd816a0f1b2cbcf4f87b5afcbdbe91d3fef177f351a
+ruby-date	3.4.13-r1	ruby-date	exact	package/feeds/packages/ruby/Makefile	BSD-2-Clause	COPYING	ruby-3.4.13.tar.gz	d0d3bf3dd8c224a3c3b7ecd816a0f1b2cbcf4f87b5afcbdbe91d3fef177f351a
+ruby-digest	3.4.13-r1	ruby-digest	exact	package/feeds/packages/ruby/Makefile	BSD-2-Clause	COPYING	ruby-3.4.13.tar.gz	d0d3bf3dd8c224a3c3b7ecd816a0f1b2cbcf4f87b5afcbdbe91d3fef177f351a
+ruby-enc	3.4.13-r1	ruby-enc	exact	package/feeds/packages/ruby/Makefile	BSD-2-Clause	COPYING	ruby-3.4.13.tar.gz	d0d3bf3dd8c224a3c3b7ecd816a0f1b2cbcf4f87b5afcbdbe91d3fef177f351a
+ruby-pstore	3.4.13-r1	ruby-pstore	exact	package/feeds/packages/ruby/Makefile	BSD-2-Clause	COPYING	ruby-3.4.13.tar.gz	d0d3bf3dd8c224a3c3b7ecd816a0f1b2cbcf4f87b5afcbdbe91d3fef177f351a
+ruby-psych	3.4.13-r1	ruby-psych	exact	package/feeds/packages/ruby/Makefile	BSD-2-Clause	COPYING	ruby-3.4.13.tar.gz	d0d3bf3dd8c224a3c3b7ecd816a0f1b2cbcf4f87b5afcbdbe91d3fef177f351a
+ruby-stringio	3.4.13-r1	ruby-stringio	exact	package/feeds/packages/ruby/Makefile	BSD-2-Clause	COPYING	ruby-3.4.13.tar.gz	d0d3bf3dd8c224a3c3b7ecd816a0f1b2cbcf4f87b5afcbdbe91d3fef177f351a
+ruby-yaml	3.4.13-r1	ruby-yaml	exact	package/feeds/packages/ruby/Makefile	BSD-2-Clause	COPYING	ruby-3.4.13.tar.gz	d0d3bf3dd8c224a3c3b7ecd816a0f1b2cbcf4f87b5afcbdbe91d3fef177f351a
+script-utils	2.41.5-r1	script-utils	exact	package/utils/util-linux/Makefile	BSD-4-Clause-UC	Documentation/licenses/COPYING.BSD-4-Clause-UC	util-linux-2.41.5.tar.xz	f586e35d320ff537aab3ffeca37e9ecd482ccbe013590db4429a414d8aa6a728
+shadow	4.19.4-r2	shadow	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-chage	4.19.4-r2	shadow-chage	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-chfn	4.19.4-r2	shadow-chfn	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-chgpasswd	4.19.4-r2	shadow-chgpasswd	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-chpasswd	4.19.4-r2	shadow-chpasswd	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-chsh	4.19.4-r2	shadow-chsh	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-common	4.19.4-r2	shadow-common	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-expiry	4.19.4-r2	shadow-expiry	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-faillog	4.19.4-r2	shadow-faillog	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-gpasswd	4.19.4-r2	shadow-gpasswd	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-groupadd	4.19.4-r2	shadow-groupadd	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-groupdel	4.19.4-r2	shadow-groupdel	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-groupmems	4.19.4-r2	shadow-groupmems	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-groupmod	4.19.4-r2	shadow-groupmod	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-grpck	4.19.4-r2	shadow-grpck	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-grpconv	4.19.4-r2	shadow-grpconv	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-grpunconv	4.19.4-r2	shadow-grpunconv	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-login	4.19.4-r2	shadow-login	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-logoutd	4.19.4-r2	shadow-logoutd	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-newgidmap	4.19.4-r2	shadow-newgidmap	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-newgrp	4.19.4-r2	shadow-newgrp	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-newuidmap	4.19.4-r2	shadow-newuidmap	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-newusers	4.19.4-r2	shadow-newusers	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-nologin	4.19.4-r2	shadow-nologin	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-passwd	4.19.4-r2	shadow-passwd	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-pwck	4.19.4-r2	shadow-pwck	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-pwconv	4.19.4-r2	shadow-pwconv	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-pwunconv	4.19.4-r2	shadow-pwunconv	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-su	4.19.4-r2	shadow-su	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-useradd	4.19.4-r2	shadow-useradd	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-userdel	4.19.4-r2	shadow-userdel	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-usermod	4.19.4-r2	shadow-usermod	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-utils	4.19.4-r2	shadow-utils	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+shadow-vipw	4.19.4-r2	shadow-vipw	exact	package/feeds/packages/shadow/Makefile	BSD-3-Clause	COPYING	shadow-4.19.4.tar.xz	ce57a313e315a0a7cb04a8f50cc20753e994e487bbe9b78a2a824ca75cb486c0
+smartd	7.5-r1	smartd	exact	package/feeds/packages/smartmontools/Makefile	GPL-2.0-or-later	COPYING	smartmontools-7.5.tar.gz	690b83ca331378da9ea0d9d61008c4b22dde391387b9bbad7f29387f2595f76e
+smartmontools	7.5-r1	smartmontools	exact	package/feeds/packages/smartmontools/Makefile	GPL-2.0-or-later	COPYING	smartmontools-7.5.tar.gz	690b83ca331378da9ea0d9d61008c4b22dde391387b9bbad7f29387f2595f76e
+smartmontools-drivedb	7.5-r1	smartmontools-drivedb	exact	package/feeds/packages/smartmontools/Makefile	GPL-2.0-or-later	COPYING	smartmontools-7.5.tar.gz	690b83ca331378da9ea0d9d61008c4b22dde391387b9bbad7f29387f2595f76e
+tar	1.35-r1	tar	exact	package/feeds/packages/tar/Makefile	GPL-3.0-or-later	COPYING	tar-1.35.tar.xz	4d62ff37342ec7aed748535323930c7cf94acf71c3591882b26a7ea50f3edc16
+taskd	1.0.3-r2	taskd	exact	package/feeds/store/taskd/Makefile				
+terminfo	6.4-r3	terminfo	exact	package/libs/ncurses/Makefile	MIT	README	ncurses-6.4.tar.gz	6931283d9ac87c5073f30b6290c4c75f21632bb4fc3603ac8100812bed248159
+ttyd	1.7.7-r2	ttyd	exact	package/feeds/packages/ttyd/Makefile	MIT	LICENSE	ttyd-1.7.7.tar.gz	039dd995229377caee919898b7bd54484accec3bba49c118e2d5cd6ec51e3650
+tune2fs	1.47.3-r1	tune2fs	exact	package/utils/e2fsprogs/Makefile	GPL-2.0	NOTICE	e2fsprogs-1.47.3.tar.xz	857e6ef800feaa2bb4578fbc810214be5d3c88b072ea53c5384733a965737329
+ubi-utils	2.3.0-r1	ubi-utils	exact	package/utils/mtd-utils/Makefile	GPLv2		mtd-utils-2.3.0.tar.bz2	2db102908b232406ccb20719c0f43b61196aef4534493419fbf98a273c598c10
+ubox	2025.10.30~6f78fa49-r1	ubox	exact	package/system/ubox/Makefile	GPL-2.0		ubox-2025.10.30~6f78fa49.tar.zst	41c28d9152cdf2998a4d867827655548f823de9de522a113a45ed1efef97d3ae
+ubus	2026.06.28~24864e78-r2	ubus	exact	package/system/ubus/Makefile	LGPL-2.1		ubus-2026.06.28~24864e78.tar.zst	33072c12e6d9a1fd59e3774f029575df61393b5a465486726609ff59314b8a84
+ubusd	2026.06.28~24864e78-r2	ubusd	exact	package/system/ubus/Makefile	LGPL-2.1		ubus-2026.06.28~24864e78.tar.zst	33072c12e6d9a1fd59e3774f029575df61393b5a465486726609ff59314b8a84
+uci	2025.12.02~66127cd7-r2	uci	exact	package/system/uci/Makefile	LGPL-2.1		uci-2025.12.02~66127cd7.tar.zst	ff23a9825aeac8da14a7142e985d598043c0287a463279f24863c580622bf18d
+uclient-fetch	2026.06.07~daad21fa-r2	uclient-fetch	exact	package/libs/uclient/Makefile	ISC		uclient-2026.06.07~daad21fa.tar.zst	35c51545ee092b816249799d283838ffba904292636c495818d864c56b554fe0
+ucode	2026.07.09~b885dd0f-r5	ucode	exact	package/utils/ucode/Makefile	ISC		ucode-2026.07.09~b885dd0f.tar.zst	654ba9dc8714aa8caf75ef422962fb465c2b21c8fbe4518a47f9de391cce6e71
+ucode-mod-digest	2026.07.09~b885dd0f-r5	ucode-mod-digest	exact	package/utils/ucode/Makefile	ISC		ucode-2026.07.09~b885dd0f.tar.zst	654ba9dc8714aa8caf75ef422962fb465c2b21c8fbe4518a47f9de391cce6e71
+ucode-mod-fs	2026.07.09~b885dd0f-r5	ucode-mod-fs	exact	package/utils/ucode/Makefile	ISC		ucode-2026.07.09~b885dd0f.tar.zst	654ba9dc8714aa8caf75ef422962fb465c2b21c8fbe4518a47f9de391cce6e71
+ucode-mod-html	1	ucode-mod-html	exact	package/feeds/luci/ucode-mod-html/Makefile	ISC			
+ucode-mod-log	2026.07.09~b885dd0f-r5	ucode-mod-log	exact	package/utils/ucode/Makefile	ISC		ucode-2026.07.09~b885dd0f.tar.zst	654ba9dc8714aa8caf75ef422962fb465c2b21c8fbe4518a47f9de391cce6e71
+ucode-mod-lua	1	ucode-mod-lua	exact	package/feeds/luci/ucode-mod-lua/Makefile	ISC			
+ucode-mod-math	2026.07.09~b885dd0f-r5	ucode-mod-math	exact	package/utils/ucode/Makefile	ISC		ucode-2026.07.09~b885dd0f.tar.zst	654ba9dc8714aa8caf75ef422962fb465c2b21c8fbe4518a47f9de391cce6e71
+ucode-mod-nl80211	2026.07.09~b885dd0f-r5	ucode-mod-nl80211	exact	package/utils/ucode/Makefile	ISC		ucode-2026.07.09~b885dd0f.tar.zst	654ba9dc8714aa8caf75ef422962fb465c2b21c8fbe4518a47f9de391cce6e71
+ucode-mod-rtnl	2026.07.09~b885dd0f-r5	ucode-mod-rtnl	exact	package/utils/ucode/Makefile	ISC		ucode-2026.07.09~b885dd0f.tar.zst	654ba9dc8714aa8caf75ef422962fb465c2b21c8fbe4518a47f9de391cce6e71
+ucode-mod-ubus	2026.07.09~b885dd0f-r5	ucode-mod-ubus	exact	package/utils/ucode/Makefile	ISC		ucode-2026.07.09~b885dd0f.tar.zst	654ba9dc8714aa8caf75ef422962fb465c2b21c8fbe4518a47f9de391cce6e71
+ucode-mod-uci	2026.07.09~b885dd0f-r5	ucode-mod-uci	exact	package/utils/ucode/Makefile	ISC		ucode-2026.07.09~b885dd0f.tar.zst	654ba9dc8714aa8caf75ef422962fb465c2b21c8fbe4518a47f9de391cce6e71
+ucode-mod-uloop	2026.07.09~b885dd0f-r5	ucode-mod-uloop	exact	package/utils/ucode/Makefile	ISC		ucode-2026.07.09~b885dd0f.tar.zst	654ba9dc8714aa8caf75ef422962fb465c2b21c8fbe4518a47f9de391cce6e71
+uhttpd	2026.11.05~93b05e0b-r4	uhttpd	exact	package/network/services/uhttpd/Makefile	ISC		uhttpd-2026.11.05~93b05e0b.tar.zst	8305c6d4c63aa3c8f6471c55256a378dd9ee3b2898e0b3c096540ba4ec23f2db
+uhttpd-mod-ubus	2026.11.05~93b05e0b-r4	uhttpd-mod-ubus	exact	package/network/services/uhttpd/Makefile	ISC		uhttpd-2026.11.05~93b05e0b.tar.zst	8305c6d4c63aa3c8f6471c55256a378dd9ee3b2898e0b3c096540ba4ec23f2db
+unzip	6.0-r9	unzip	exact	package/feeds/packages/unzip/Makefile	BSD-4-Clause	LICENSE	unzip60.tar.gz	036d96991646d0449ed0aa952e4fbe21b476ce994abc276e49d30e686708bd37
+urandom-seed	3	urandom-seed	exact	package/system/urandom-seed/Makefile	GPL-2.0-only			
+urngd	2025.10.03~f17e33d9-r1	urngd	exact	package/system/urngd/Makefile	GPL-2.0 BSD-3-Clause		urngd-2025.10.03~f17e33d9.tar.zst	7ca9e2e796b28df27b9b1ecd35987fe6e0ae2425e4ec92dff420386572dbbdc9
+usign	2025.10.03~c4c72b1b-r1	usign	exact	package/system/usign/Makefile	ISC		usign-2025.10.03~c4c72b1b.tar.zst	889e58b295505bdde749ec260414fd24411ce2437e5049a7d5cf4e410e8cbe9d
+wifi-scripts	1.0-r2	wifi-scripts	exact	package/network/config/wifi-scripts/Makefile	GPL-2.0			
+wireless-regdb	2026.09.03-r1	wireless-regdb	exact	package/firmware/wireless-regdb/Makefile	ISC	LICENSE	wireless-regdb-2026.09.03.tar.xz	b22e0901227b820cd1c280abe681a15b773a5103a5e10dc442e94ebb34cbf58d
+wpad-basic-mbedtls	2025.08.26~ca266cc2-r11	wpad-basic-mbedtls	exact	package/network/services/hostapd/Makefile	BSD-3-Clause		hostapd-2025.08.26~ca266cc2.tar.zst	59ac677093f524ff98588abd9f33805a336a6e929d6814222f0d784c854f2343
+xz	5.8.5-r1	xz	exact	package/feeds/packages/xz/Makefile	Public-Domain LGPL-2.1-or-later 0BSD	COPYING	xz-5.8.5.tar.bz2	68510a9bfaf7ab6b76d2020dcbe1500d8d242b2f5fcb1402e18d31e3b8b58273
+xz-utils	5.8.5-r1	xz-utils	exact	package/feeds/packages/xz/Makefile	Public-Domain LGPL-2.1-or-later 0BSD	COPYING	xz-5.8.5.tar.bz2	68510a9bfaf7ab6b76d2020dcbe1500d8d242b2f5fcb1402e18d31e3b8b58273
+zlib	1.3.2-r2	zlib	exact	package/libs/zlib/Makefile	Zlib	LICENSE	zlib-1.3.2.tar.xz	d7a0654783a4da529d1bb793b7ad9c3318020af77667bcae35f95d0e42a792f3
+zte-client-limits	3.0-r13	zte-client-limits	exact	package/zte/zte-core/Makefile	GPL-2.0-only			
+zte-core	3.0-r13	zte-core	exact	package/zte/zte-core/Makefile	GPL-2.0-only			
+zte-fttrd	1.0.0-r35	zte-fttrd	exact	package/zte/zte-fttrd/Makefile	GPL-2.0-only			
+zte-pon-tools	3.0-r32	zte-pon-tools	exact	package/zte/zte-pon-tools/Makefile	GPL-2.0-only			
+zte-wan-ports	3.0-r13	zte-wan-ports	exact	package/zte/zte-core/Makefile	GPL-2.0-only			
+zte-wlan-caldata	1.0.0-r6	zte-wlan-caldata	exact	package/zte/zte-wlan-caldata/Makefile				

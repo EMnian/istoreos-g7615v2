@@ -1,0 +1,19 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+
+. /lib/functions.sh
+include /lib/upgrade
+
+v "Performing G7615V2 system upgrade..."
+if ! platform_do_upgrade "$IMAGE"; then
+	v "Upgrade aborted before replacing rootfs or FIT. Rebooting the installed firmware."
+	sync
+	exit 1
+fi
+
+v "Upgrade completed. Rebooting the verified firmware."
+sync
+umount -a
+reboot -f
+sleep 5
+echo b >/proc/sysrq-trigger

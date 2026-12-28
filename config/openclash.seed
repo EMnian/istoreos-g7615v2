@@ -1,0 +1,22 @@
+# CONFIG_PACKAGE_dnsmasq is not set
+CONFIG_PACKAGE_dnsmasq-full=y
+CONFIG_PACKAGE_dnsmasq_full_nftset=y
+CONFIG_PACKAGE_firewall4=y
+CONFIG_PACKAGE_kmod-nft-tproxy=y
+CONFIG_PACKAGE_kmod-nft-socket=y
+CONFIG_PACKAGE_kmod-tun=y
+CONFIG_PACKAGE_kmod-inet-diag=y
+CONFIG_PACKAGE_luci-app-openclash=y
+CONFIG_PACKAGE_g7615v2-openclash=y
+CONFIG_PACKAGE_bash=y
+CONFIG_PACKAGE_ip-full=y
+CONFIG_PACKAGE_curl=y
+CONFIG_PACKAGE_ca-bundle=y
+CONFIG_PACKAGE_ruby=y
+CONFIG_PACKAGE_ruby-yaml=y
+CONFIG_PACKAGE_unzip=y
+CONFIG_PACKAGE_usign=y
+CONFIG_PACKAGE_ttyd=y
+CONFIG_PACKAGE_openssl-util=y
+CONFIG_PACKAGE_libopenssl-conf=y
+# CONFIG_RUBY_ENABLE_YJIT is not set
