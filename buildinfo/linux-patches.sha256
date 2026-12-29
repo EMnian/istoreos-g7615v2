@@ -424,4 +424,4 @@ bd4845f76f016c0e6ec4b872cf31ec2a943c112eaaad0d79c85af8510410877f  target/linux/z
 d5d00335af25a5713eea0dbddc470be8105924d1b8812a47f6dcd55f25396a24  target/linux/zte/patches-7.4/738-net-zx279133-gpon-dual-bob-and-omci-crc.patch
 de0647e93841262d8caa2c96a2335fd84e8dc934cf95b86831a545c27b945762  target/linux/zte/patches-7.4/739-net-zx279133-fttr-uni56-datapath.patch
 cc0b0460a349063e71c887d9efee46ecb9d6bf7814d7db69972a05855a0a7b1d  target/linux/zte/patches-7.4/740-net-zx279133-native-multicast-offload.patch
-00f781f082110c289ccf6c1a5d69868122b1c41727ba5e45c85ce7c0a2fad7bb  target/linux/zte/patches-7.4/741-net-zx279132-g7615-wan-lan-up-port.patch
+f1cc0cad70be614050a23b6dfa62da37f1b66519154cd0e46bb669097e3e6a90  target/linux/zte/patches-7.4/741-net-zx279132-g7615-wan-lan-up-port.patch

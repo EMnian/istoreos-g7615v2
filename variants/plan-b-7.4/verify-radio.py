@@ -20,21 +20,31 @@ def require(condition, message):
         raise SystemExit(message)
 
 
+# Hash the four sources after the 310 recovery patch and WED adapter.
+RECOVERY = {
+    'mac.c': '07f44442c35346e28d13337086be626f304548778864e2b21b5e1c94c85ecb1e',
+    'main.c': '8ebe332157f2280a3b7017af7701a3c44f3a6ad2fff744eee550d8b078f149f8',
+    'mt7915.h': '51a0a29438506d3f06715849434b6a535190e98db14679d0750cc87f503da1cf',
+    'zte_woe.c': '7fdc80952f4983a79882b0ed8879b239eb3455b1fdcbbd2def3e901df43e06cd',
+}
+
+
 def check_sources(target, baseline):
+    checked = set()
     for line in (HERE / 'wireless-02-sha256sums').read_text().splitlines():
         sha, rel = line.split()
         data = (target / rel).read_bytes()
-        if not baseline and rel == MT + '/mt7915/mac.c':
-            old = b'FIELD_GET(MT_DMA_PPE_ENTRY, info));'
-            new = b'FIELD_GET(MT_DMA_PPE_ENTRY, info),\n\t\t\t\t msta->wcid.idx);'
-            require(data.count(new) == 1, 'Missing 7.4 WED adapter')
-            data = data.replace(new, old)
+        if not baseline and rel.startswith(MT + '/mt7915/') and Path(rel).name in RECOVERY:
+            checked.add(Path(rel).name)
+            sha = RECOVERY[Path(rel).name]
         if not baseline and rel == MAC + '/net/mac80211/driver-ops.h':
             new = b'trace_drv_prepare_multicast(local, netdev_hw_addr_list_count(mc_list));'
             require(data.count(new) == 1, 'Missing 7.4 multicast adapter')
             data = data.replace(new, b'trace_drv_prepare_multicast(local, mc_list->count);')
         require(hashlib.sha256(data).hexdigest() == sha, 'Wireless source drift: ' + rel)
-    print('PASS wireless sources match 02' + ('' if baseline else ' except two exact API adapters'), flush=True)
+    require(baseline or checked == set(RECOVERY), 'Incomplete recovery source hashes')
+    print('PASS wireless sources match 02' if baseline else
+          'PASS 10 wireless source locks including MT7916 recovery and both 7.4 adapters', flush=True)
 
 
 def block(src, start):
@@ -106,7 +116,14 @@ def check_linkage(mods, symvers):
         require(refs and not refs - providers, f'Unresolved {what} symbols {sorted(refs-providers)}')
         print(f'PASS {len(group)} {what} modules, {len(refs)} unique strong imports, zero unresolved')
         if what == 'wireless':
-            require(len(refs) == 792, 'Unexpected change in wireless interface')
+            # The L1 path cancels a stale work item before queuing a chip reset.
+            # Hash the whole import set, including the previous 792 symbols.
+            original = ''.join(name + '\n' for name in sorted(refs - {'cancel_work'}))
+            require(len(refs) == 793 and 'cancel_work' in refs and
+                    hashlib.sha256(original.encode('ascii')).hexdigest() ==
+                    'b3dff89262ba047ad7484156a642adb7972a66c140b040f620f4eef08bac51cc',
+                    'Unexpected change from 04 wireless imports plus cancel_work')
+            print('PASS exact 04 wireless imports plus cancel_work for L1 recovery')
 
 
 def check_package(tree, target, image, ram):
@@ -172,6 +189,10 @@ def check_package(tree, target, image, ram):
         require(len(imports) == 57 and not imports - exports and
                 {'zte_woe_ba_downgrade_to_sw_ex', 'zte_wifi_note_sta_hw_active'} <= imports,
                 f'WOE imports {len(imports)}, missing {imports-exports}')
+        require(re.search(r'(?m)\bU vlan_uses_dev$', command('nm', '-u', mods / 'npu.ko')),
+                'Missing VLAN domain check in packaged NPU')
+        require(b'L1 recovery failed after' in mt.read_bytes() and
+                b'no answer to the L1 SER request' in mt.read_bytes(), 'Missing MT7916 recovery paths')
         symbols = command('nm', '--defined-only', mods / 'npu.ko')
         for name in imports:
             require(re.search(r'(?m)\b' + re.escape(name) + r'$', symbols), 'Not in packaged NPU: ' + name)

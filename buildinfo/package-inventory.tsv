@@ -88,10 +88,10 @@ kmod-md-mod	7.4-r1	kmod-md-mod	exact	package/kernel/linux/Makefile	GPL-2.0-only	
 kmod-md-raid0	7.4-r1	kmod-md-raid0	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.4.tar.xz	59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 kmod-md-raid1	7.4-r1	kmod-md-raid1	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.4.tar.xz	59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 kmod-md-raid10	7.4-r1	kmod-md-raid10	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.4.tar.xz	59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
-kmod-mt76-connac	7.4.2026.09.01~be5ce791-r10	kmod-mt76-connac	exact	package/kernel/mt76/Makefile	BSD-3-Clause-Clear		mt76-2026.09.01~be5ce791.tar.zst	d1d0f7588c5b9ceafcac341ce19dd206ed9ec106847e672ab77e48bacb57f81a
-kmod-mt76-core	7.4.2026.09.01~be5ce791-r10	kmod-mt76-core	exact	package/kernel/mt76/Makefile	BSD-3-Clause-Clear		mt76-2026.09.01~be5ce791.tar.zst	d1d0f7588c5b9ceafcac341ce19dd206ed9ec106847e672ab77e48bacb57f81a
-kmod-mt7915e	7.4.2026.09.01~be5ce791-r10	kmod-mt7915e	exact	package/kernel/mt76/Makefile	BSD-3-Clause-Clear		mt76-2026.09.01~be5ce791.tar.zst	d1d0f7588c5b9ceafcac341ce19dd206ed9ec106847e672ab77e48bacb57f81a
-kmod-mt7916-firmware	7.4.2026.09.01~be5ce791-r10	kmod-mt7916-firmware	exact	package/kernel/mt76/Makefile	BSD-3-Clause-Clear		mt76-2026.09.01~be5ce791.tar.zst	d1d0f7588c5b9ceafcac341ce19dd206ed9ec106847e672ab77e48bacb57f81a
+kmod-mt76-connac	7.4.2026.09.01~be5ce791-r11	kmod-mt76-connac	exact	package/kernel/mt76/Makefile	BSD-3-Clause-Clear		mt76-2026.09.01~be5ce791.tar.zst	d1d0f7588c5b9ceafcac341ce19dd206ed9ec106847e672ab77e48bacb57f81a
+kmod-mt76-core	7.4.2026.09.01~be5ce791-r11	kmod-mt76-core	exact	package/kernel/mt76/Makefile	BSD-3-Clause-Clear		mt76-2026.09.01~be5ce791.tar.zst	d1d0f7588c5b9ceafcac341ce19dd206ed9ec106847e672ab77e48bacb57f81a
+kmod-mt7915e	7.4.2026.09.01~be5ce791-r11	kmod-mt7915e	exact	package/kernel/mt76/Makefile	BSD-3-Clause-Clear		mt76-2026.09.01~be5ce791.tar.zst	d1d0f7588c5b9ceafcac341ce19dd206ed9ec106847e672ab77e48bacb57f81a
+kmod-mt7916-firmware	7.4.2026.09.01~be5ce791-r11	kmod-mt7916-firmware	exact	package/kernel/mt76/Makefile	BSD-3-Clause-Clear		mt76-2026.09.01~be5ce791.tar.zst	d1d0f7588c5b9ceafcac341ce19dd206ed9ec106847e672ab77e48bacb57f81a
 kmod-nf-conntrack	7.4-r1	kmod-nf-conntrack	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.4.tar.xz	59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 kmod-nf-conntrack-netlink	7.4-r1	kmod-nf-conntrack-netlink	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.4.tar.xz	59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 kmod-nf-conntrack6	7.4-r1	kmod-nf-conntrack6	exact	package/kernel/linux/Makefile	GPL-2.0-only	COPYING	linux-7.4.tar.xz	59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6

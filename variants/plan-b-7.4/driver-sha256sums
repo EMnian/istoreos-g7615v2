@@ -1,10 +1,10 @@
-e99d935b9650d2ba14046af2eaaba348fab6652284ad278c5068bfb1d2bddc3b  drivers/net/ethernet/zte/zx279133-host.c
-949a0e13a538e8c73ed65de06ec8b3eca2c09be4aac9c51d6d359a536370e65c  drivers/net/ethernet/zte/zx279133-host.h
+5e1a604ba041f7d973564b376aebf30e9218d30018e14b3c9ff6af9aad8e935a  drivers/net/ethernet/zte/zx279133-host.c
+36e227a6ef17a06c8e2d660d1b46a357b5e5064d33ff0d68fa9311bb6ff4f3ea  drivers/net/ethernet/zte/zx279133-host.h
 71f85a250c8f14a45a86acd3ed8b4a6c94aac5fb35d9ece5ae1bafa7ab1d5353  drivers/net/ethernet/zte/zx279133-idm.c
 afdd3d62ba9d4a067c95612a6236c0432df724304283838f09200548a2fbd84c  drivers/net/ethernet/zte/zx279133-mac.c
 5467cd5bafa5cf0d22ffc62f7914017e3621a09b41282174e688cbdfe2aa5734  drivers/net/ethernet/zte/zx279133-meter.c
 6a6a895d221a4db14051dfa465a7a8e35e7a52d43fd14bf4bd0018bc267425dc  drivers/net/ethernet/zte/zx279133-np.c
-2493931e99fed2cceabad5101ea84d8cdb8a3921821dff4ec87fe2cbfba49402  drivers/net/ethernet/zte/zx279133-offload-api.c
+57212c574e7a22cb1577200e74f820f5c1cbcb2a1e2791aad2100185acf15ab2  drivers/net/ethernet/zte/zx279133-offload-api.c
 2e29b90e530d8c1ff4b5d781ad66b800e2c48d5b3cbd1d43bc52f64e27fda386  drivers/net/ethernet/zte/zx279133-offload.c
 b4b4c6269f43c7e87b845953b53e937b32fb35c04197dcdf1c8d081f48dabb58  drivers/net/ethernet/zte/zx279133-wifi.c
 3f317df48abe34bcf6fe32295fd29e9d43d0738dda2a2a9089065125cd829196  drivers/net/ethernet/zte/zx279133-wifi.h

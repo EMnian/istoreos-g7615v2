@@ -1,0 +1,5 @@
+PASS NPU: 1000 ageing and relearn cycles, MAC writes, port moves, STP, link, learning and policy
+PASS NPU: VLAN and bridge moves in both event orders, interface changes, WOE roaming and disassociation
+PASS port lookup: Wi-Fi, WAN exclusion, PON exclusion, ZX201 FTTR/UNI and DSA transport VLANs
+PASS MT7916: L1 success, 5 s per-state timeout and interruption at each stage, immediate restart request
+PASS MT7916: bounded station wait, retry during recovery only, WOE watchdog timeout and expiry

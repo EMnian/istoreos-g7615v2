@@ -67,6 +67,26 @@ def match_recovery_kbuild(board_makefile):
            'KERNEL_MAKEOPTS += KCFLAGS="$(call qstrip,$(CONFIG_KERNEL_CFLAGS))"\n')
 
 
+def apply_datapath_updates(build, pins):
+    # Only 741 and the MT7916 fix are imported. The ZX279133 428 WOE ABI,
+    # boot configuration and other mt76 families stay at the tested baseline.
+    npu = one(build / 'target/linux/zte/patches-7.4', '741-*.patch')
+    delta = HERE / '741-fdb-refresh.diff'
+    if (digest(npu) != '00f781f082110c289ccf6c1a5d69868122b1c41727ba5e45c85ce7c0a2fad7bb' or
+            digest(delta) != '04caf05fcd6280b20df7e09e0b59c9ddf370dc171969d65d58bac07de1f80ef2'):
+        raise ValueError('Review the 741 base and #709 backport')
+    subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-i', str(delta), npu.name],
+                   cwd=npu.parent, check=True)
+    if digest(npu) != pins['ZWRT_NPU_741_SHA256']:
+        raise ValueError('Unexpected NPU patch after the FDB update')
+    mt = build / 'package/kernel/mt76'
+    radio = HERE / '310-mt7915-restart-at-once-after-a-failed-L1-recovery.patch'
+    if digest(radio) != pins['ZWRT_MT7916_SHA256'] or list((mt/'patches').glob('310-*')):
+        raise ValueError('Review the MT7916 L1 recovery backport')
+    shutil.copyfile(radio, mt / 'patches' / radio.name)
+    change(mt / 'Makefile', 'PKG_RELEASE:=10\n', 'PKG_RELEASE:=11\n')
+
+
 def drivers(linux, donor):
     pending = linux / 'generic/pending-7.4'
     board = linux / 'zte/patches-7.4'
@@ -151,6 +171,7 @@ def main(build, donor, archive):
     extract(archive, linux, pins)
     drivers(linux, donor)
     kbuild(build)
+    apply_datapath_updates(build, pins)
     # The donor PON test reads patches-*/420*.patch. Expose only the active
     # ABI in the scratch tree, keeping the unused donor files out of that glob.
     inactive = linux / 'zte/patches-7.3'

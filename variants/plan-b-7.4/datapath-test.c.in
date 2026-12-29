@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Host-only model. The actual driver functions are selected by verify-datapath.py.
+#include <assert.h>
+#include <errno.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <stddef.h>
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+#define HZ 100UL
+#define READ_ONCE(x) (x)
+#define WRITE_ONCE(x,v) ((x)=(v))
+#define ARRAY_SIZE(a) (sizeof(a)/sizeof(*(a)))
+#define time_before(x,y) ((long)((x)-(y)) < 0)
+#define time_after(x,y) time_before((y),(x))
+#define BIT(n) (1UL<<(n))
+#define container_of(p,t,field) ((t *)((char *)(p)-offsetof(t,field)))
+#define rcu_read_lock() ((void)0)
+#define rcu_read_unlock() ((void)0)
+#define rcu_access_pointer(x) (x)
+#define spin_lock_bh(x) ((void)0)
+#define spin_unlock_bh(x) ((void)0)
+#define spin_lock_irqsave(x,y) ((void)0)
+#define spin_unlock_irqrestore(x,y) ((void)0)
+static unsigned long jiffies;
+@LIMITS@
+
+#define ZX279133_WIFI_VPORT_BASE 16U
+#define ZX279133_WIFI_VPORT_MAX 47U
+#define ZX279133_ZX201_UNI_PORT 57U
+#define ZX279133_ZX201_FTTR_UNI_PORT 56U
+#define ZX279133_LAN_TRANSPORT_VID_MIN 59U
+#define ARPHRD_ETHER 1
+#define BR_STATE_FORWARDING 3
+#define VLAN_VID_MASK 4095
+#define SWITCHDEV_FDB_ADD_TO_DEVICE 1
+#define SWITCHDEV_FDB_DEL_TO_DEVICE 2
+#define NOTIFY_DONE 0
+struct net_device {
+    int ifindex, type, iflink, stp;
+    u8 port;
+    bool running, carrier, bridge, learning, vlan, wifi, wan, associated;
+    struct net_device *master, *real;
+};
+struct zx279133_eth {
+    bool wifi_woe_hw_active, multi_port_mode, hardware_prepared, has_pon_port, zx201_tagging, companion_fttr;
+    u8 active_global_wan_port, primary_hw_port;
+    unsigned lan_wan_vports;
+    struct net_device *ndev, *pon_ndev, *companion_fttr_ndev, *companion_lan_ndev, *lan_ndev;
+};
+struct zte_nppt { struct zx279133_eth *eth; };
+#define netif_is_bridge_master(d) ((d)->bridge)
+#define dev_get_iflink(d) ((d)->iflink)
+#define zx279133_is_pon_hw_port(e,p) ((p)==0)
+#define zx279133_wifi_dev_vport(e,d,v,w) ((d)->wifi ? (*(v)=(d)->port,*(w)=(d)->wan,0) : -1)
+#define zx279133_multi_dev_hw_port(e,d,p,b) (*(p)=(d)->port,*(b)=(d),0)
+#define zx279133_flow_lan_vid(e,d,p) (*(p)=(d)->port,0)
+@PORTS@
+
+struct notifier_block { int id; };
+struct switchdev_notifier_fdb_info {
+    struct {struct net_device *dev; void *ctx;} info;
+    u8 addr[6]; u16 vid; bool added_by_user, is_local;
+};
+struct zx279133_l2_fdb_rec {
+    u8 mac[6]; int port_ifindex, br_ifindex; u16 vid;
+    bool used, is_static, aged_in_sw;
+    unsigned long last_seen, last_retry;
+};
+struct zte_nppt_host {
+    u8 mac[6]; u16 port; unsigned users; bool upload_limit, download_limit, zombie;
+};
+struct zx279133_host_manager {
+    struct notifier_block fdb_nb;
+    struct zte_nppt *np;
+    struct zx279133_l2_fdb_rec *l2_fdb_cache;
+    struct zte_nppt_host *host_by_mac;
+    u8 policy_watch[2][6], updating_mac[6];
+    bool updating; u16 updating_port;
+    unsigned l2_fdb_evict_aged, l2_fdb_evict_lru, l2_fdb_evict_static;
+};
+static int l3, l2;
+#define switchdev_notifier_info_to_dev(i) ((i)->dev)
+#define netdev_master_upper_dev_get_rcu(d) ((d)->master)
+#define zx279133_host_path_owned(m,d) true
+#define zx279133_host_wifi_path(m,d) ((d)->wifi)
+#define zx279133_nppt_wifi_woe_active(n) ((n)->eth->wifi_woe_hw_active)
+#define zx279133_nppt_wifi_sta_present(n,d,a) ((d)->associated)
+#define zx279133_nppt_fdb_is_pure_l2br(n,d,i,v) false
+// Exercise the fallback resolver, including on boards without an L2 bridge slot.
+#define zx279133_nppt_l2br_resolve_port(n,i,v,d,u,p,b) ((void)(b),false)
+#define netif_running(d) ((d)->running)
+#define netif_carrier_ok(d) ((d)->carrier)
+#define is_vlan_dev(d) ((d)->real != NULL)
+#define vlan_dev_real_dev(d) ((d)->real)
+#define vlan_uses_dev(d) ((d)->vlan)
+#define br_port_flag_is_set(d,f) ((d)->learning)
+#define br_port_get_stp_state_rcu(d) ((d)->stp)
+#define br_vlan_enabled(d) ((d)->vlan)
+#define is_valid_ether_addr(a) ((a)[0]==2)
+#define ether_addr_equal(a,b) (!memcmp(a,b,6))
+#define ether_addr_copy(a,b) memcpy(a,b,6)
+#define hash_for_each_possible(table,h,field,key) for ((h)=(table); (h); (h)=NULL)
+#define zx279133_nppt_l2br_obs_flush(n) ((void)0)
+#define zx279133_hosts_queue_sync(m) (++l3)
+#define zx279133_hosts_queue_l2_sync(m) (++l2)
+@FDB@
+
+static void fdb(void) {
+    struct net_device br = {.bridge=true,.running=true,.ifindex=10};
+    struct net_device d = {.type=1,.ifindex=3,.master=&br,.running=true,.carrier=true,.learning=true,.stp=3,.port=3};
+    struct zx279133_eth eth = {.multi_port_mode=true,.hardware_prepared=true,.active_global_wan_port=1};
+    struct zte_nppt np = {&eth};
+    struct zte_nppt_host host = {.mac={2,0,0,0,0,1},.users=1,.port=3};
+    struct switchdev_notifier_fdb_info info = {.info={&d,NULL}};
+    static struct zx279133_l2_fdb_rec cache[ZX279133_L2_FDB_CACHE_MAX];
+    struct zx279133_host_manager m = {.np=&np,.host_by_mac=&host,.l2_fdb_cache=cache};
+    ether_addr_copy(info.addr,host.mac);
+    #define EVENT(e,n) do { l3=l2=0; ++jiffies; zx279133_hosts_fdb_event(&m.fdb_nb,e,&info); assert(l3==(n)); } while(0)
+    #define ADD(n) EVENT(SWITCHDEV_FDB_ADD_TO_DEVICE,n)
+    #define DEL(n) EVENT(SWITCHDEV_FDB_DEL_TO_DEVICE,n)
+    ADD(0); assert(l2==1);
+    for (unsigned i=0; i<1000; ++i) {
+        DEL(0); assert(cache[0].aged_in_sw);
+        ADD(0); assert(!cache[0].aged_in_sw);
+        ADD(0); assert(!l2);
+    }
+    m.updating=true; m.updating_port=2; ADD(0);
+    ether_addr_copy(m.updating_mac,host.mac); ADD(1);
+    m.updating_port=3; ADD(0); m.updating=false;
+    d.port=2; ADD(1); d.port=3;
+    d.stp=0; ADD(1); d.stp=3;
+    d.carrier=false; DEL(1); d.carrier=true; ADD(0);
+    d.learning=false; ADD(1); d.learning=true; ADD(0);
+    ether_addr_copy(m.policy_watch[0],host.mac);
+    ADD(1); host.upload_limit=true; ADD(0); host.zombie=true; ADD(1);
+    host.zombie=false; memset(m.policy_watch,0,sizeof m.policy_watch);
+    puts("PASS NPU: 1000 ageing and relearn cycles, MAC writes, port moves, STP, link, learning and policy");
+    DEL(0); info.vid=20; ADD(1); ADD(0); // aged old domain evicted on ADD
+    info.vid=21; ADD(1); info.vid=20; DEL(1); info.vid=21; ADD(0);
+    DEL(0); br.ifindex=11; ADD(1); ADD(0);
+    d.ifindex=4; ADD(1); ADD(0);
+    d.wifi=true; d.port=host.port=16; d.associated=true;
+    ADD(1); eth.wifi_woe_hw_active=true; ADD(1); ADD(0);
+    d.associated=false; DEL(1);
+    puts("PASS NPU: VLAN and bridge moves in both event orders, interface changes, WOE roaming and disassociation");
+    u16 p=0;
+    #define RESOLVE() zx279133_nppt_fdb_host_port(&np,&d,&p)
+    d.wan=true; assert(!RESOLVE()); d.wan=false; assert(RESOLVE() && p==16);
+    d.wifi=false; d.port=0; assert(!RESOLVE()); d.port=1; assert(!RESOLVE());
+    d.port=3; eth.zx201_tagging=true; eth.companion_fttr=true; eth.companion_fttr_ndev=&d;
+    assert(RESOLVE() && p==56); eth.companion_fttr_ndev=NULL; eth.ndev=&d;
+    assert(RESOLVE() && p==57); eth.multi_port_mode=false; eth.lan_ndev=&d;
+    d.port=59; assert(RESOLVE() && p==59); eth.lan_wan_vports=1; assert(!RESOLVE());
+    d.port=62; assert(RESOLVE() && p==62); d.port=63; assert(!RESOLVE());
+    puts("PASS port lookup: Wi-Fi, WAN exclusion, PON exclusion, ZX201 FTTR/UNI and DSA transport VLANs");
+}
+
+struct mt7915_dev {
+    struct { u32 state; bool restart, hw_full_reset; } recovery;
+    struct {unsigned long state;} mphy;
+};
+struct ieee80211_vif { int id; };
+struct ieee80211_sta { int id; };
+static int waits, crash_at, fail_at, queued, aborts, resets, requests, commands, retry_mode;
+static unsigned long clear_at;
+#define MT_MCU_CMD_RESET_DONE 1
+#define MT_MCU_CMD_RECOVERY_DONE 2
+#define MT_MCU_CMD_NORMAL_STATE 4
+#define MT76_MCU_RESET 0
+#define dev_err(...) ((void)0)
+#define wait_event_timeout(q,cond,t) do { \
+    assert((t)==500UL); ++waits; \
+    if (crash_at==waits) dev->recovery.restart=true; \
+    else if (fail_at!=waits) dev->recovery.state=state; \
+    if (!(cond)) jiffies+=(t); \
+} while(0)
+@L1@
+#define mt7915_dma_reset(d,b) ((void)0)
+#define mt76_connac2_tx_token_put(x) ((void)0)
+#define idr_init(x) ((void)0)
+#define mt76_wr(d,r,v) ((void)0)
+#define mt7915_zte_woe_ser_abort(d) (++aborts)
+#define mutex_unlock(m) ((void)0)
+#define cancel_work(w) ((void)0)
+#define queue_work(w,d) (++queued)
+static void recover(struct mt7915_dev *dev) {
+    bool recovered=false;
+    @RECOVERY@
+    assert(dma_was_reset==(waits>1));
+    @RESTART@
+    assert(recovered && waits==3);
+}
+#define test_bit(i,s) ((*(s)&BIT(i))!=0)
+#define usleep_range(a,b) do { if (++jiffies==clear_at) dev->mphy.state=0; } while(0)
+static int mt7915_mcu_add_sta(struct mt7915_dev *d,struct ieee80211_vif *v,struct ieee80211_sta *s,int state,bool newly) {
+    assert(v && s && state==1 && newly);
+    ++commands;
+    if (retry_mode==1 && commands==1) { d->mphy.state=1; return -1; }
+    return retry_mode==2 ? -1 : 0;
+}
+@STATION@
+struct watchdog { unsigned long ser_req_at, ser_win_start; u8 ser_win_cnt; bool fallback_pending; };
+struct band { int tx_stall_ser_resets; };
+#define mt7915_reset(d) (++resets)
+static void stall(struct watchdog *ctx, struct band *b, struct mt7915_dev *dev, unsigned long now) {
+    unsigned long req_at;
+    u8 next_cnt;
+    bool trip_fallback;
+    @WATCHDOG@
+    if (!trip_fallback) ++requests;
+}
+static void radio(void) {
+    for(int i=0;i<=6;i++) {
+        struct mt7915_dev d={0};
+        waits=queued=aborts=0; jiffies=0;
+        fail_at=i<=3?i:0; crash_at=i>3?i-3:0;
+        recover(&d);
+        assert(waits==(fail_at?fail_at:crash_at?crash_at:3));
+        assert(jiffies==(fail_at?500UL:0));
+        assert(queued==!!i && d.recovery.restart==!!i);
+        assert(aborts==(i==1||i==4));
+    }
+    puts("PASS MT7916: L1 success, 5 s per-state timeout and interruption at each stage, immediate restart request");
+    struct mt7915_dev dev={0};
+    struct ieee80211_vif vif={0}; struct ieee80211_sta sta={0};
+    dev.mphy.state=1; clear_at=4; jiffies=0;
+    mt7915_wait_l1_recovery(&dev); assert(jiffies==4);
+    dev.mphy.state=1; mt7915_wait_l1_recovery(&dev); assert(jiffies==504);
+    dev.recovery.hw_full_reset=true; mt7915_wait_l1_recovery(&dev); assert(jiffies==504);
+    dev.recovery.hw_full_reset=false; dev.mphy.state=0; clear_at=506;
+    retry_mode=1; assert(!mt7915_sta_event_add(&dev,&vif,&sta,1,true));
+    assert(commands==2 && jiffies==506);
+    retry_mode=2; assert(mt7915_sta_event_add(&dev,&vif,&sta,1,true)==-1 && commands==3);
+    struct watchdog ctx={0}; struct band b={0};
+    stall(&ctx,&b,&dev,10); stall(&ctx,&b,&dev,509); assert(requests==1 && !resets);
+    stall(&ctx,&b,&dev,510); assert(resets==1 && dev.recovery.restart && !ctx.ser_req_at);
+    stall(&ctx,&b,&dev,520); stall(&ctx,&b,&dev,6521); assert(requests==3 && resets==1);
+    puts("PASS MT7916: bounded station wait, retry during recovery only, WOE watchdog timeout and expiry");
+}
+int main(void) {fdb(); radio(); return 0;}

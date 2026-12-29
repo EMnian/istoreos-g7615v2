@@ -1,6 +1,6 @@
 # G7615V2 构建与来源
 
-本次构建号为 `2026122904`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
+本次构建号为 `2026123001`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
 
 ## 锁定的源代码
 
@@ -15,6 +15,19 @@
 | Mihomo | [v1.19.36 对应源码](https://github.com/MetaCubeX/mihomo/tree/d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0)及[上游 Release](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36) |
 | QuickStart | [v0.18.0 对应源码](https://github.com/istoreos/quickstart/tree/96006d9c3930715ebae56ac8fdb0c1fc97370a6b) |
 | 网页终端 | [ttyd 1.7.7](https://github.com/tsl0922/ttyd/tree/1.7.7) 和[本项目修改](addons/ttyd/) |
+
+## 2026123001 的两组驱动更新
+
+本版保留 04 的底本。从 [ZWRT 的 32 个新增提交](https://github.com/fxfall/ZWRT/compare/357a899b0bf523a15bd54599cfa7c78432c957d7...0202a35d5051ee2ded629551ddfcebefeb9e7df8)中只移植以下两组改动，文件摘要及最终提交记录在 [sources.env](config/sources.env)。
+
+- [MT7916 故障恢复](https://github.com/fxfall/ZWRT/commit/7ef1002d0aa3b94208b4820114bea2978be9160d)使用 [mt76 补丁 310](variants/plan-b-7.4/310-mt7915-restart-at-once-after-a-failed-L1-recovery.patch)，包版本为 r11。每个 L1 状态单独使用 5 秒超时。处理固件异常中断、WOE 请求无应答以及恢复期间的终端接入和密钥安装。没有引入其他芯片的 MT7996 或 MT7990 补丁。
+- ZX279133 采用 [#709 同端口刷新](https://github.com/fxfall/ZWRT/commit/85e391a2ad58a5606dbf02f8a461d63b775d0e55)、[端口与 VLAN 过滤](https://github.com/fxfall/ZWRT/commit/3caef0f325e502d9d530505eee3a50ddaa6ac584)和[旧域缓存回收](https://github.com/fxfall/ZWRT/commit/679a5fce3abcf8a2f60c736f9e578c197b5f5874)。[741 增量文件](variants/plan-b-7.4/741-fdb-refresh.diff)以零模糊匹配方式应用，生成的 741 补丁与上游对应文件完全一致。其余 426 个内核补丁、微码、设备树、内核配置和模块导出表均与 04 相同。
+
+更新的 NPU 和无线驱动以模块形式装入 SquashFS。独立编译后复核内核的配置、符号表和机器码差异，确认差异限于构建标识和内置 CPIO 时间戳。最终 FIT 使用此前通过实机启动验证的内核，按下表比对解压后的 Image 和设备树。两者与 04 逐字节相同。
+
+[驱动回归测试](variants/plan-b-7.4/verify-datapath.py)从哈希锁定的源码中提取 FDB 事件、端口解析和无线恢复逻辑，用模拟的交换芯片、桥端口、时钟与 MCU 运行。覆盖 1,000 次同口老化和重学、跨域移动、断链、WOE、ZX201 端口映射和各阶段超时。详见[测试记录](buildinfo/datapath-checks.txt)。
+
+在 ARM64 环境中使用原版 02、03、04 客户端进行签名和升级预检，MTD、UBI 及最终提交为模拟操作。尚未实机刷写本次整包。以上测试不能证明实际网速提升或 G1612 注册问题已解决。
 
 ## 04 的启动修复与验证
 
@@ -37,7 +50,7 @@ Linux 7.4 将 [XPCS 平台驱动拆分](https://github.com/torvalds/linux/commit
 
 [准备脚本](variants/plan-b-7.4/prepare.py)核对 OpenONU 源码归档摘要和提交号，从中选取 338 个通用补丁及 89 个平台补丁。Linux 7.4 已包含 `MTD_VIRT_CONCAT`，故排除重复的 497，保留中兴 OF 拼接驱动。刷新 103、264、319 的上下文。最终使用的补丁见[摘要列表](buildinfo/linux-patches.sha256)。
 
-使用 02 的 ZWRT 补丁 428、737、741，适配 `br_fdb_dst_port()`，内核准备阶段会检查 [12 个驱动文件](variants/plan-b-7.4/driver-sha256sums)。沿用 backports 6.18.67 r2、mt76 be5ce791 r10 和 MT7916 固件。无线只变更[多播地址计数接口](variants/plan-b-7.4/mac80211-74.patch)和 [WED WCID 参数](variants/plan-b-7.4/mt76-74.patch)。保留 WOE 重排序、软件回退与恢复、动态 A-MSDU（8、2、关闭）、按终端限制发送令牌、轻量 WMM 和省电终端限速。
+沿用 02 的 ZWRT 补丁 428、737，更新 741，适配 `br_fdb_dst_port()`，内核准备阶段会检查 [12 个驱动文件](variants/plan-b-7.4/driver-sha256sums)。沿用 backports 6.18.67 r2 和 MT7916 固件，mt76 be5ce791 随恢复补丁更新至 r11。无线保留[多播地址计数接口](variants/plan-b-7.4/mac80211-74.patch)和 [WED WCID 参数](variants/plan-b-7.4/mt76-74.patch)。保留 WOE 重排序、软件回退与恢复、动态 A-MSDU（8、2、关闭）、按终端限制发送令牌、轻量 WMM 和省电终端限速。
 
 [离线测试](variants/plan-b-7.4/verify-radio.py)覆盖重排序窗口与超时、聚合状态转换及 1、2、4、12 个模拟终端的调度。已检查 120 个模块的强符号依赖和无线模块引用的 57 个 NPU 接口，详见[构建检查记录](buildinfo/wireless-checks.txt)。这些检查无法测量真实吞吐、漫游和光回传稳定性。
 
@@ -100,6 +113,8 @@ G7615_OPENCLASH=1 bash scripts/configure-tree.sh work/tree-sysupgrade
 bash scripts/build.sh work/tree-sysupgrade 2
 (cd work/tree-sysupgrade && sha256sum -c ../../buildinfo/linux-patches.sha256)
 python3 -B variants/plan-b-7.4/verify-radio.py work/tree-sysupgrade
+k=work/tree-sysupgrade/build_dir/target-aarch64_cortex-a53_musl/linux-zte_zx279133
+python3 -B variants/plan-b-7.4/verify-datapath.py "$k/linux-7.4" "$k/mt76-2026.09.01~be5ce791"
 ~~~
 
 输出目录为 `work/tree-sysupgrade/bin/targets/zte/zx279133/`。构建过程会从上游获取[锁定的软件包和组件](config/openclash.env)。实际软件包来源及摘要见上表。同一源码重新构建时，主机环境和本地生成的签名材料可能使二进制摘要不同。
