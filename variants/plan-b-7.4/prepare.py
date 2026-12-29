@@ -57,6 +57,16 @@ def one(folder, pattern):
     return files[0]
 
 
+def match_recovery_kbuild(board_makefile):
+    # The NAND-tested kernel used Kbuild's native optimization flags. Do not
+    # inherit OpenWrt userspace flags such as -fno-caller-saves in this target.
+    # Keep explicit kernel flags and leave external module packages untouched.
+    include = 'include $(INCLUDE_DIR)/target.mk\n'
+    change(board_makefile, include, include +
+           '\n# Match the boot-tested G7615V2 kernel build.\n'
+           'KERNEL_MAKEOPTS += KCFLAGS="$(call qstrip,$(CONFIG_KERNEL_CFLAGS))"\n')
+
+
 def drivers(linux, donor):
     pending = linux / 'generic/pending-7.4'
     board = linux / 'zte/patches-7.4'
@@ -87,12 +97,17 @@ def drivers(linux, donor):
            ' obj-$(CONFIG_MTD_UBI)\t\t+= ubi/\n obj-$(CONFIG_MTD_HYPERBUS)\t+= hyperbus/\n')
     shutil.copyfile(HERE / 'driver-sha256sums', linux / 'zte/driver-sha256sums')
     change(linux / 'zte/Makefile', 'KERNEL_PATCHVER:=7.3', 'KERNEL_PATCHVER:=7.4')
+    match_recovery_kbuild(linux / 'zte/Makefile')
     change(linux / 'zte/Makefile', '\t$(call Kernel/Prepare/Default)\n',
            '\t$(call Kernel/Prepare/Default)\n'
            '\t(cd $(LINUX_DIR) && sha256sum -c $(TOPDIR)/target/linux/zte/driver-sha256sums)\n')
     # Keep 02's selected board, initramfs, command line and memory layout.
     for part in ('generic', 'zte/zx279133'):
         shutil.copyfile(linux / part / 'config-7.3', linux / part / 'config-7.4')
+    # Linux 7.4 decoupled the MMIO platform driver from the XPCS core.
+    # The G7615V2 NPU needs the active snps,dw-xpcs instance at 1a000000.
+    change(linux / 'zte/zx279133/config-7.4', 'CONFIG_PCS_XPCS=y\n',
+           'CONFIG_PCS_XPCS=y\nCONFIG_PCS_XPCS_PLATFORM=y\n')
 
 
 def kbuild(build):

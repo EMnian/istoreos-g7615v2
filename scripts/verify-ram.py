@@ -8,7 +8,7 @@ import sys
 import zlib
 
 
-from fit_image import align_four, check_kernel, children, fit_payload, read_fdt, require
+from fit_image import check_g7615_xpcs, align_four, check_kernel, children, fit_payload, read_fdt, require
 
 
 def verify_initramfs(payload):
@@ -95,7 +95,7 @@ def verify(directory):
     require(dtb.get("compression") == b"none\x00", "Unexpected compression for the FIT device tree")
     verify_board(dtb["data"])
 
-    check_kernel(nodes, props)
+    check_g7615_xpcs(check_kernel(nodes, props))
 
     require("ramdisk" in props, "No separate initramfs is referenced by the FIT configuration")
     initramfs = fit_payload(nodes, props["ramdisk"], b"ramdisk")

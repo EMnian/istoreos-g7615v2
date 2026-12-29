@@ -113,7 +113,8 @@ def check_package(tree, target, image, ram):
     patchset = target / 'linux-7.4'
     subprocess.run(['sha256sum', '-c', HERE / 'driver-sha256sums'], cwd=patchset, check=True)
     cfg = (patchset / '.config').read_text().splitlines()
-    settings = ['CONFIG_ZTE_ZX279133_ETH=m', 'CONFIG_MFD_ZX279201=m', 'CONFIG_ZTE_ZX279133_FNOFFLOAD=m',
+    settings = ['CONFIG_PCS_XPCS=y', 'CONFIG_PCS_XPCS_PLATFORM=y', 'CONFIG_MDIO_ZX279133=y',
+                'CONFIG_ZTE_ZX279133_ETH=m', 'CONFIG_MFD_ZX279201=m', 'CONFIG_ZTE_ZX279133_FNOFFLOAD=m',
                 'CONFIG_PCIE_ZX279133=y', 'CONFIG_NF_CONNTRACK_CHAIN_EVENTS=y']
     if ram:
         require(not any(s.startswith(('CONFIG_MTD_UBI=', 'CONFIG_ZTE_ZX279133_ROOTFS=')) for s in cfg),

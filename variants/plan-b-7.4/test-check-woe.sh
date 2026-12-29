@@ -52,7 +52,9 @@ stations: addr=MASKED
 LAB
 probe >active
 if grep -q 'MASKED' active; then exit 1; fi
-for row in G7615V2_BUILD=2026122903 phys=2 'mtd_count=1 wlan_partition=1' \
+expected=$(grep -xE 'G7615V2_BUILD=[1-9][0-9]{9}' "$here/candidate.env")
+[[ "$expected" =~ ^G7615V2_BUILD=[1-9][0-9]{9}$ ]]
+for row in "$expected" phys=2 'mtd_count=1 wlan_partition=1' \
         mt7916_staged_eeprom=present mt7915e=loaded npu=loaded zte_woe_en=Y \
         zte_woe_ps_clamp_kbps=512 zte_woe_dyn_amsdu_en=Y zte_woe_host_tok_cap_en=Y \
         active=1 dual_hif=1 active_sessions=6 hw_ba_active=6 sw_ba_active=1 host_tok_thr=9 \

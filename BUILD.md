@@ -1,6 +1,6 @@
 # G7615V2 构建与来源
 
-本次构建号为 `2026122903`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
+本次构建号为 `2026122904`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
 
 ## 锁定的源代码
 
@@ -15,6 +15,23 @@
 | Mihomo | [v1.19.36 对应源码](https://github.com/MetaCubeX/mihomo/tree/d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0)及[上游 Release](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36) |
 | QuickStart | [v0.18.0 对应源码](https://github.com/istoreos/quickstart/tree/96006d9c3930715ebae56ac8fdb0c1fc97370a6b) |
 | 网页终端 | [ttyd 1.7.7](https://github.com/tsl0922/ttyd/tree/1.7.7) 和[本项目修改](addons/ttyd/) |
+
+## 04 的启动修复与验证
+
+Linux 7.4 将 [XPCS 平台驱动拆分](https://github.com/torvalds/linux/commit/b9e7cb89aac8c073f29d897dbf5bda078237ca5e)。03 编入了 XPCS 核心，却遗漏了注册平台设备所需的驱动。04 在 7.4 配置中加入 `CONFIG_PCS_XPCS_PLATFORM=y`，保留原设备树、分区、无线驱动、升级公钥与配置保留流程。
+
+[板级构建脚本](variants/plan-b-7.4/prepare.py)让 Linux 目标使用 Kbuild 默认的优化设置和显式配置的内核参数，将用户态的 `-fno-caller-saves` 排除在内核的 `KCFLAGS` 之外。外部无线模块、用户态软件的编译选项保持原样。编译主机、时间戳和工具链不同也可能影响摘要。
+
+04 独立重编的内核与实机修复件有 52 字节差异，全部位于两个 GNU 构建标识和内置 CPIO 的三个时间戳。两者的内核配置、模块符号表和 System.map 完全相同。正式包从实机验证时保留的 vmlinux 重新导出 Image，与当时启动的 Image 比对通过后，使用 OpenWrt 原生工具生成 FIT、升级包及校验清单。
+
+在一台装有 03 的故障设备上，仅替换内核并正常重启后，`dwxpcs-0` 出现，LAN2 和管理界面恢复，未再出现约一分钟一次的重启。引发硬件复位的完整路径仍未确定。04 从最终 FIT 提取的两项内容与这次实机启动使用的文件完全一致。
+
+| 内容 | SHA-256 |
+| --- | --- |
+| 解压后的 ARM64 Image | `c5e8a7c425c7cd6d249f27dcf3594514d9d4efff436258eea19c20c57a8881f7` |
+| G7615V2 设备树 | `021276ff250ac52d0aaa1833de84055ee0265ebf11a78eef6877779eed9bfb45` |
+
+[镜像检查](scripts/fit_image.py)直接检查解压后的驱动标记。已用原版 03 的内存镜像和升级镜像验证两者都能被拦截，02 通过。完整 04 升级包已分别使用 02 和 03 原始 ARM64 客户端完成手动与定时路径的签名、镜像检查和 `sysupgrade -T`。测试环境模拟 MTD 和 UBI，拦截实际写入和重启。整包 OTA、冷启动、外网及光回传有待实机验证。
 
 ## Linux 7.4 与无线
 

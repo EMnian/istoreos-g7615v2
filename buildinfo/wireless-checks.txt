@@ -19,4 +19,4 @@ PASS 7.4 backports version parsing and WOE build flags for reorder, TX, WMM, MT7
 PASS 120 all modules, 2356 unique strong imports, zero unresolved
 PASS 6 wireless modules, 792 unique strong imports, zero unresolved
 PASS packaged wireless controls, driver defaults, 57 symbols in packaged NPU and G7615V2 FTTR
-PASS G7615V2_BUILD=2026122903
+PASS G7615V2_BUILD=2026122904

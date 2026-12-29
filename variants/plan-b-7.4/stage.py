@@ -25,7 +25,7 @@ def change(path, before, after):
 def stage(dest):
     pins = read_pins(HERE / 'candidate.env')
     version = pins.pop('G7615V2_BUILD')
-    if not re.fullmatch('[1-9][0-9]{9}', version) or int(version) <= 2026122902:
+    if not re.fullmatch('[1-9][0-9]{9}', version) or int(version) <= 2026122903:
         raise SystemExit('Invalid local build number')
     if (BASE / '.plan-b-project').exists() or any(dest.is_relative_to(BASE / part) for part in INPUTS):
         raise SystemExit('Run once from the original project into a new directory')

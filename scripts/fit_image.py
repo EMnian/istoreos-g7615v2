@@ -90,6 +90,17 @@ def check_kernel(nodes, props):
     kernel = fit_payload(nodes, props["kernel"], b"kernel")
     require(kernel.get("arch") == b"arm64\x00" and kernel.get("compression") == b"gzip\x00",
             "Expected a gzip-compressed arm64 FIT kernel")
-    require(gzip.decompress(kernel["data"])[0x38:0x3C] == b"ARM\x64", "Invalid arm64 Image header")
+    image = gzip.decompress(kernel["data"])
+    require(image[0x38:0x3C] == b"ARM\x64", "Invalid arm64 Image header")
     for key in ("load", "entry"):
         require(kernel.get(key) == struct.pack(">I", 0x80200000), f"Unexpected FIT {key} address")
+    return image
+
+
+def check_g7615_xpcs(image):
+    """Check the native Image itself, independently of the DTS and Kconfig."""
+    # These markers come from the platform match table and the private MDIO
+    # bus created in pcs-xpcs-plat.c. A DT compatible or the core alone is insufficient.
+    require(b"snps,dw-xpcs\0" in image and b"dwxpcs-%x\0" in image,
+            "G7615V2 XPCS platform driver missing from kernel Image. "
+            "Linux 7.4 requires CONFIG_PCS_XPCS_PLATFORM=y")

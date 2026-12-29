@@ -13,7 +13,7 @@ import tempfile
 import zlib
 from pathlib import Path
 
-from fit_image import check_kernel, children, fit_payload, read_fdt, require
+from fit_image import check_g7615_xpcs, check_kernel, children, fit_payload, read_fdt, require
 from release_packages import check_packages
 
 BOARD = "zte_g7615v2"
@@ -62,7 +62,7 @@ def check_fit(blob):
     props = nodes[config]
     require("ramdisk" not in props and "loadables" not in props and len(children(nodes, "/images")) == 2,
             "Unexpected FIT ramdisk or payload")
-    check_kernel(nodes, props)
+    check_g7615_xpcs(check_kernel(nodes, props))
     fdt = fit_payload(nodes, props["fdt"], b"flat_dt")
     require(fdt["compression"] == b"none\0", "Unexpected DTB encoding")
     check_board(fdt["data"])
