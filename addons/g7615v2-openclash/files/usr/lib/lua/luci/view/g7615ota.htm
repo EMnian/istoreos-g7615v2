@@ -1,7 +1,9 @@
 <%+header%>
 <%
     local submit = url("admin", "system", "ota", "run")
-    local busy = phase == "DOWNLOADING" or phase == "VERIFYING"
+    local busy = phase == "PREPARING" or phase == "DOWNLOADING" or phase == "VERIFYING"
+    local cached = phase == "READY" or phase == "RETRY"
+    local offer = phase == "AVAILABLE" or phase == "BLOCKED"
     local disabled = busy and ' disabled' or ''
     local days = { {"daily","每天"}, {"1","每周一"}, {"2","每周二"}, {"3","每周三"},
                    {"4","每周四"}, {"5","每周五"}, {"6","每周六"}, {"0","每周日"} }
@@ -17,6 +19,8 @@
         #g7615-ota .ota-state { overflow-wrap: anywhere; }
         #g7615-ota .ota-state form { margin: .85rem 0 0; }
         #g7615-ota .ota-state button { margin: 0; }
+        #g7615-ota .ota-warning { margin-top: .65rem; line-height: 1.55; color: var(--danger,#cc384c); }
+        #g7615-ota .ota-state [aria-busy="true"] { opacity: .72; cursor: wait; }
         #g7615-ota .ota-confirm { display: flex; width: fit-content; max-width: 100%; align-items: center; gap: .5rem; margin: 0 0 .8rem; line-height: 1.5; cursor: pointer; }
         #g7615-ota .ota-confirm > input[type="checkbox"] { position: static; inset: auto; flex: none; margin: 0; align-self: center; }
         #g7615-ota #ota-progress { max-width: 47.5rem; font-variant-numeric: tabular-nums; }
@@ -67,7 +71,12 @@
         </form>
         <form class="ota-row" method="post" action="<%=submit%>">
             <input type="hidden" name="token" value="<%=token%>" />
-            <button class="cbi-button cbi-button-neutral" type="submit" name="mode" value="clear"<%=disabled%>>清除下载缓存</button>
+            <% if cached or busy then %>
+            <input type="hidden" name="digest" value="<%=digest%>" />
+            <button class="cbi-button cbi-button-neutral" type="submit" name="mode" value="clear"<%=disabled%> onclick="return window.confirm('删除已下载的固件？再次升级需要重新下载。')">删除已下载固件</button>
+            <% elseif phase == "ERROR" then %>
+            <button class="cbi-button" type="submit" name="mode" value="clear">清理残留文件</button>
+            <% end %>
             <a class="cbi-button" href="<%=url("admin","system","flash")%>">备份与本地上传</a>
         </form>
         <% if busy then
@@ -75,7 +84,7 @@
         %>
         <div class="ota-state" id="ota-progress" data-digest="<%=digest%>" data-phase="<%=phase%>" data-received="<%=received%>" data-total="<%=bytes%>">
             <div class="ota-detail">
-                <strong><span id="ota-stage" role="status"><%=phase == "VERIFYING" and "正在校验固件并检查设备" or "正在下载固件"%></span> · <%=build%></strong>
+                <strong><span id="ota-stage" role="status"><%=phase == "PREPARING" and "正在预估配置大小和升级空间" or phase == "VERIFYING" and "正在校验固件并检查设备" or "正在下载固件"%></span> · <%=build%></strong>
                 <strong id="ota-percent"><%=percent%>%</strong>
             </div>
             <div class="ota-track" role="progressbar" aria-label="固件下载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%=percent%>">
@@ -87,24 +96,48 @@
             </div>
             <noscript><a href="<%=url("admin","system","ota")%>">刷新进度</a></noscript>
         </div>
-        <% elseif phase == "AVAILABLE" or phase == "READY" then %>
+        <% elseif offer or cached then %>
         <div class="ota-state" role="status">
-            <strong><%=phase == "AVAILABLE" and "发现新版本" or "固件校验和设备预检通过"%> · <%=build%> · <%=string.format("%.1f", bytes / 1048576)%> MiB</strong>
-            <form method="post" action="<%=submit%>">
+            <strong><%=offer and "发现新版本" or "固件校验和设备预检通过"%> · <%=build%> · <%=string.format("%.1f", bytes / 1048576)%> MiB</strong>
+            <% if warning then %>
+            <div class="ota-warning" role="alert" data-state="error"><%=pcdata(warning)%><%=cached and "固件已保留，无需重新下载。" or "尚未下载固件。"%><%=warning:find("还差", 1, true) and "请释放空间后重试。" or ""%></div>
+            <% end %>
+            <form id="ota-action" method="post" action="<%=submit%>" autocomplete="off">
                 <input type="hidden" name="token" value="<%=token%>" />
                 <input type="hidden" name="digest" value="<%=digest%>" />
-                <% if phase == "AVAILABLE" then %>
+                <% if offer then %>
                 <input id="ota-background" type="hidden" name="background" value="0" />
-                <button class="cbi-button cbi-button-action" name="mode" value="download">下载并校验</button>
+                <button class="cbi-button cbi-button-action" name="mode" value="download"><%=warning and "重试下载" or "下载并校验"%></button>
                 <script>
                     if (window.fetch && window.URLSearchParams && window.AbortController)
                         document.getElementById('ota-background').value = '1';
                 </script>
                 <% else %>
                 <label class="ota-confirm"><input type="checkbox" name="confirm" value="yes" required /><span>已备份，确认保留配置并重启</span></label>
-                <button class="cbi-button cbi-button-negative" name="mode" value="apply">确认升级</button>
+                <button class="cbi-button cbi-button-negative" name="mode" value="apply"><%=warning and "重新确认升级" or "确认升级"%></button>
                 <% end %>
             </form>
+            <script>
+            (function () {
+                var form = document.getElementById('ota-action');
+                var submit = form.querySelector('button'), label = submit.textContent;
+                var discard = document.querySelector('#g7615-ota [value="clear"]');
+                function reset() {
+                    submit.removeAttribute('aria-busy');
+                    submit.textContent = label;
+                    if (discard) discard.disabled = false;
+                    if (form.elements.confirm) form.elements.confirm.checked = false;
+                }
+                form.addEventListener('submit', function (e) {
+                    if (submit.hasAttribute('aria-busy')) { e.preventDefault(); return; }
+                    // Keep the submitter enabled so the browser sends its mode.
+                    submit.setAttribute('aria-busy', 'true');
+                    submit.textContent = submit.value === 'apply' ? '正在复核固件和配置…' : '正在检查升级空间…';
+                    if (discard) discard.disabled = true;
+                });
+                window.addEventListener('pageshow', reset);
+            })();
+            </script>
         </div>
         <% elseif message then %>
         <div class="ota-state" role="status" data-state="<%=message:match("^ERROR ") and "error" or "ok"%>"><%=pcdata((message:gsub("^ERROR ", "")))%></div>
@@ -186,11 +219,18 @@
             byId('ota-percent').textContent = percent + '%';
             track.setAttribute('aria-valuenow', percent);
             byId('ota-size').textContent = mib(n) + ' / ' + mib(total) + ' MiB';
+            if (phase === 'PREPARING') {
+                byId('ota-stage').textContent = '正在预估配置大小和升级空间';
+                rate.textContent = '';
+                lastTime = now;
+                return;
+            }
             if (phase === 'VERIFYING' || n === total) {
                 byId('ota-stage').textContent = '正在校验固件并检查设备';
                 rate.textContent = '';
                 return;
             }
+            byId('ota-stage').textContent = '正在下载固件';
             if (n > last && elapsed > 0) {
                 var current = (n - last) / elapsed;
                 speed = speed ? speed * 0.6 + current * 0.4 : current;
@@ -225,11 +265,12 @@
                 if (!response.ok) throw Error();
                 var state = await response.json();
                 if (stopped) return;
-                if (state.phase === 'READY' || state.phase === 'ERROR' || state.phase === 'STALE') {
+                if (state.phase === 'READY' || state.phase === 'RETRY' || state.phase === 'BLOCKED' ||
+                    state.phase === 'ERROR' || state.phase === 'STALE') {
                     window.location.reload();
                     return;
                 }
-                if ((state.phase !== 'DOWNLOADING' && state.phase !== 'VERIFYING') ||
+                if ((state.phase !== 'PREPARING' && state.phase !== 'DOWNLOADING' && state.phase !== 'VERIFYING') ||
                     state.total !== total || !Number.isInteger(state.received) ||
                     state.received < 0 || state.received > total) throw Error();
                 retries = 0;

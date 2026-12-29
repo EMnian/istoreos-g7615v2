@@ -20,4 +20,4 @@ PASS 120 all modules, 2358 unique strong imports, zero unresolved
 PASS 6 wireless modules, 793 unique strong imports, zero unresolved
 PASS exact 04 wireless imports plus cancel_work for L1 recovery
 PASS packaged wireless controls, driver defaults, 57 symbols in packaged NPU and G7615V2 FTTR
-PASS G7615V2_BUILD=2026123002
+PASS G7615V2_BUILD=2026123003

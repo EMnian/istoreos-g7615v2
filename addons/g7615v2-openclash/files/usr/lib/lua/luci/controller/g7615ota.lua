@@ -48,17 +48,22 @@ local function snapshot()
     local state = { phase = phase, build = build, bytes = total, digest = digest, received = 0 }
     if phase == "ERROR" then
         state.message = "ERROR " .. reason
-    elseif phase == "READY" then
+    elseif phase == "BLOCKED" then
+        state.warning = reason
+    elseif phase == "READY" or phase == "RETRY" then
+        if phase == "RETRY" then state.warning = reason end
         local image = fs.stat(dir .. "image.bin")
         if not image or image.size ~= total then return end
         state.received = total
-    elseif phase == "DOWNLOADING" or phase == "VERIFYING" then
+    elseif phase == "PREPARING" or phase == "DOWNLOADING" or phase == "VERIFYING" then
         -- Allow the short handoff from the request process to its worker.
         local stamp = fs.stat(dir .. "progress")
         if stamp and os.time() - stamp.mtime > 3 and not fs.stat("/proc/" .. pid) and
            line == fs.readfile(dir .. "progress", 512) then
             state.phase = "ERROR"
             state.message = "ERROR 下载中断，请重新检查更新。"
+        elseif phase == "PREPARING" then
+            state.received = 0
         elseif phase == "VERIFYING" then
             state.received = total
         else
@@ -79,7 +84,16 @@ end
 
 local function render(message, location, notice)
     local phase, build, bytes, digest = (message or ""):match("^(%u+) (%d+) (%d+) (%x+)$")
-    local data = not message and snapshot() or {
+    -- A capacity error is recoverable. Re-render only the matching
+    -- operation's controls, never a confirmation for a different tab.
+    local saved
+    if message and message:match("^ERROR ") then
+        local state = snapshot()
+        if state and (state.phase == "RETRY" or state.phase == "BLOCKED") and
+           state.digest == luci.http.formvalue("digest") and
+           message == "ERROR " .. state.warning then saved = state end
+    end
+    local data = saved or (not message and snapshot()) or {
         message = message, phase = phase, build = build, bytes = tonumber(bytes), digest = digest
     }
     data.repository = location or address()
@@ -139,12 +153,16 @@ function run()
             end
             if action == "source" or repo ~= address() then
                 local result = invoke("source " .. luci.util.shellquote(repo))
-                if action == "source" or result ~= "已保存。" then return render(result) end
+                if action == "source" and result == "已保存。" then
+                    return render(nil, nil, result)
+                end
+                if result ~= "已保存。" then return render(result) end
             end
         end
         command = "manual-check"
     elseif action == "clear" then
-        command = action
+        local digest = form("digest")
+        command = "clear --web" .. (valid_digest(digest) and (" " .. digest) or "")
     elseif action == "download" or action == "apply" then
         local digest = form("digest")
         if not valid_digest(digest) then

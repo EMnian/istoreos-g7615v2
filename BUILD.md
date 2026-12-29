@@ -1,6 +1,6 @@
 # G7615V2 构建与来源
 
-本次构建号为 `2026123002`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
+本次构建号为 `2026123003`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
 
 ## 锁定的源代码
 
@@ -15,6 +15,26 @@
 | Mihomo | [v1.19.36 对应源码](https://github.com/MetaCubeX/mihomo/tree/d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0)及[上游 Release](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36) |
 | QuickStart | [v0.18.0 对应源码](https://github.com/istoreos/quickstart/tree/96006d9c3930715ebae56ac8fdb0c1fc97370a6b) |
 | 网页终端 | [ttyd 1.7.7](https://github.com/tsl0922/ttyd/tree/1.7.7) 和[本项目修改](addons/ttyd/) |
+
+## 2026123003 的客户端改动
+
+[OTA 程序](addons/g7615v2-openclash/files/bin/ota)、[LuCI 控制器](addons/g7615v2-openclash/files/usr/lib/lua/luci/controller/g7615ota.lua)和[页面模板](addons/g7615v2-openclash/files/usr/lib/lua/luci/view/g7615ota.htm)负责下载、复核、交互和进度。旧版在检查保留配置空间前就移除了待确认状态，检查失败时，固件仍占用内存。新版只在提交前撤下确认入口。可恢复的失败保留固件及重试入口，校验失败的文件不会继续用于安装。
+
+- 下载前与确认时都将 `sysupgrade -b -` 的输出直接交给 `wc -c`。预估阶段不在设备上另存压缩包，也不将配置发给浏览器。已缓存的镜像已从实时可用量中扣除，复检时无需重复预留。
+- 下载和备份期间只计算当前可用内存。预计服务退出后的峰值时，才将一个经核实的 OpenClash 核心所独占的匿名脏页下界的 75% 计入。按内存映射分开计算，在只有汇总值时保守估算。固件继续保留解包、两份压缩配置、内存文件系统及原生内存保护余量。
+- 估算 `/tmp` 时分别预留解包、两份备份、内存文件系统、内核回读和额外空间。内存或临时空间短时不足时，间隔一秒再检查，最多采样三次。原生 `sysupgrade -T`、分区检查、写入前内存检查与 NAND 回读流程均未更改。
+- 清理操作与下载、校验、升级共用互斥锁。删除已下载固件时还需匹配缓存摘要，旧页面的无摘要请求不能删除新文件。定时任务仍要求校时、计划有效且未提交过该版本。
+
+验证覆盖 1 KiB 边界、配置增长、短时内存波动、下载残留、重试、重复点击与定时任务取消。使用隔离的 ARM64 环境、临时配置和固件内置 Mihomo，对比原生备份流和实际压缩包大小。在五个旧版客户端上执行签名和真实 `sysupgrade -T` 检查，模拟 MTD/UBI 并拦截最终写入。对比 2026123002，整个 FIT、内核模块、NPU、配置和原生升级程序一致。未在光猫上实际执行本次整包 OTA。
+
+### 可选的旧版客户端补丁
+
+仅在旧客户端因空间检查无法完成升级时使用。补丁只替换上述三个文件，不改变版本、配置或定时计划，无需重启。已安装 2026123003 的设备无需打补丁。
+
+1. 下载 2026123003 对应的 GitHub 源码包，在电脑上解压并进入源码目录，执行 `python3 scripts/package-ota-client.py g7615v2-ota-fix.sh`。
+2. 将脚本传到设备的 `/tmp`，执行 `sha256sum /tmp/g7615v2-ota-fix.sh`。本版生成结果应为 `24fee47c14d23b3b9b0ffd510695e931124d00a59b36c29fa51527704fe918ec`。摘要不符时停止。
+3. 关闭旧的 OTA 页面，确认无升级任务后，先执行 `sh /tmp/g7615v2-ota-fix.sh check`。通过后执行 `sh /tmp/g7615v2-ota-fix.sh install`。重新打开「GitHub OTA」检查更新。
+4. 还在旧系统上时，可执行 `sh /tmp/g7615v2-ota-fix.sh rollback` 回退到原版客户端。补丁会拒绝不支持的版本、原文件不符或已有本地改动的设备。
 
 ## 2026123002 的管理界面
 
