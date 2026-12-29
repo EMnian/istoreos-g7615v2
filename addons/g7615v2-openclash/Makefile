@@ -4,7 +4,7 @@ include $(CURDIR)/openclash.env
 
 PKG_NAME:=g7615v2-openclash
 PKG_VERSION:=$(MIHOMO_VERSION)
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_LICENSE:=GPL-3.0-only
 PKG_FLAGS:=nonshared
 
@@ -16,7 +16,7 @@ RSTRIP:=:
 define Package/g7615v2-openclash
   SECTION:=net
   CATEGORY:=Network
-  TITLE:=G7615V2 Mihomo core and manual GitHub Releases updater
+  TITLE:=G7615V2 Mihomo core and GitHub Releases updater
   DEPENDS:=@TARGET_zte_zx279133 +luci-app-openclash +usign +curl +ca-bundle +luci-compat
 endef
 

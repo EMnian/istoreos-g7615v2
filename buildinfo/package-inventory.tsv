@@ -18,7 +18,7 @@ e2fsprogs	1.47.3-r1	e2fsprogs	exact	package/utils/e2fsprogs/Makefile	GPL-2.0	NOT
 firewall4	2025.03.17~b6e51575-r3	firewall4	exact	package/network/config/firewall4/Makefile	ISC		firewall4-2025.03.17~b6e51575.tar.zst	fb563b493411922a8fbddf6a5a6766cffa47f87621e056b8dcf38309091835eb
 fstools	2026.05.23~16718b6e-r1	fstools	exact	package/system/fstools/Makefile	GPL-2.0		fstools-2026.05.23~16718b6e.tar.zst	c266c906cc40b0422f1e74e0118f68bb123c04233dfbf4689847eba74abec4eb
 fwtool	2025.10.03~04cd252e-r1	fwtool	exact	package/system/fwtool/Makefile	GPL-2.0		fwtool-2025.10.03~04cd252e.tar.zst	d0c72a6326aa5a5ee8360b0727075643aec63febc4849ab8f13aed315115d7ab
-g7615v2-openclash	1.19.36-r1	g7615v2-openclash	exact	package/g7615v2-addons/g7615v2-openclash/Makefile	GPL-3.0-only		mihomo-linux-arm64-v1.19.36.gz	8ded8c0519e8c10cecdc0e41f1317e798c47947f7337c91a562600ab3ce60925
+g7615v2-openclash	1.19.36-r2	g7615v2-openclash	exact	package/g7615v2-addons/g7615v2-openclash/Makefile	GPL-3.0-only		mihomo-linux-arm64-v1.19.36.gz	8ded8c0519e8c10cecdc0e41f1317e798c47947f7337c91a562600ab3ce60925
 getrandom	2025.10.30~6f78fa49-r1	getrandom	exact	package/system/ubox/Makefile	GPL-2.0		ubox-2025.10.30~6f78fa49.tar.zst	41c28d9152cdf2998a4d867827655548f823de9de522a113a45ed1efef97d3ae
 hostapd-common	2025.08.26~ca266cc2-r11	hostapd-common	exact	package/network/services/hostapd/Makefile	BSD-3-Clause		hostapd-2025.08.26~ca266cc2.tar.zst	59ac677093f524ff98588abd9f33805a336a6e929d6814222f0d784c854f2343
 ip-full	6.18.0-r2	ip-full	exact	package/network/utils/iproute2/Makefile	GPL-2.0		iproute2-6.18.0.tar.xz	6ba520e1975e4c50dc931eeae91ea37c198b8a173744885f8895b84325f9d456

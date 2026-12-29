@@ -1,0 +1,38 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+# Run only the enabled OTA entry. Leave the user's crontab and crond alone.
+START=99
+USE_PROCD=1
+
+start_service() {
+    local dir=/var/run/g7615ota-cron line
+    timer_state=error
+    line=$(/bin/ota cron-line) || return 1
+    if [ -z "$line" ]; then
+        rm -f "$dir/root" || return 1
+        timer_state=off
+        return 0
+    fi
+    (
+        umask 077
+        mkdir -p "$dir" && chmod 700 "$dir" &&
+        printf '%s\n' "$line" > "$dir/.next" && mv -f "$dir/.next" "$dir/root"
+    ) || return 1
+    procd_open_instance timer
+    procd_set_param command /usr/sbin/crond -f -c "$dir" -l 8
+    procd_set_param file "$dir/root"
+    procd_set_param respawn
+    procd_close_instance
+    timer_state=on
+}
+
+# rc.common can return success even if start_service or ubus failed. Only
+# acknowledge an enabled timer after procd has accepted the running instance.
+service_started() {
+    [ "$timer_state" = off ] && return 0
+    [ "$timer_state" = on ] || return 1
+    # The boot symlink is named S99g7615ota but the service is g7615ota.
+    procd_running g7615ota timer && return 0
+    sleep 1
+    procd_running g7615ota timer
+}

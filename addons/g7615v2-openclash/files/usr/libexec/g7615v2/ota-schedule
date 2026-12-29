@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Sourced by /bin/ota. Only the timer settings are writable through LuCI.
+# The cron command is fixed. Never put a repo, user command or form text in it.
+valid_schedule() {
+    [[ $1 =~ ^[01]$ && $2 =~ ^(daily|[0-6])$ && $3 =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]
+}
+read_schedule() {
+    enabled=$(uci -q get g7615ota.timer.enabled || :)
+    weekday=$(uci -q get g7615ota.timer.weekday || :)
+    at=$(uci -q get g7615ota.timer.time || :)
+    if ! valid_schedule "$enabled" "$weekday" "$at"; then
+        # Images predating the timer only have a github section.
+        enabled=0 weekday=daily at=04:00
+    fi
+}
+schedule_lock() {
+    exec 8>timer.lock
+    flock -n 8 || die '自动更新设置正在使用，请稍后重试。'
+}
+store_schedule() {
+    uci set g7615ota.timer=schedule &&
+        uci set "g7615ota.timer.weekday=$2" &&
+        uci set "g7615ota.timer.time=$3" &&
+        uci set "g7615ota.timer.enabled=$1" &&
+        uci commit g7615ota
+}
+save_schedule() {
+    [[ $# = 3 || $# = 4 ]] && valid_schedule "$@" || die '请选择有效的更新周期和时间。'
+    schedule_lock
+    read_schedule
+    if [[ $1 = 1 && $# = 4 ]]; then
+        [[ -n $4 && $4 = "$(/bin/ota address)" ]] || die '更新源已变更，请刷新页面后重试。'
+    fi
+    store_schedule "$@" || { uci -q revert g7615ota || :; die '无法保存自动更新设置。'; }
+    if [[ "$enabled $weekday $at" != "$1 $2 $3" ]]; then
+        # Changing or revoking a schedule invalidates an in-flight download,
+        # even if the old settings are restored before verification completes.
+        rm -f -- last-run
+    fi
+    if ! /etc/init.d/g7615ota reload >/dev/null 2>&1; then
+        # A failed enable must not unexpectedly become active on next boot.
+        # A request to disable must stay off even if procd is unavailable.
+        if [[ $1 = 1 ]]; then
+            store_schedule "$enabled" "$weekday" "$at" || die '无法恢复原设置，请检查自动更新。'
+            /etc/init.d/g7615ota reload >/dev/null 2>&1 || :
+        fi
+        die '定时服务未能刷新，请检查自动更新设置。'
+    fi
+    echo '已保存。'
+}
+emit_cron() {
+    read_schedule
+    [[ $enabled = 1 ]] || return 0
+    local day=$weekday
+    [[ $day != daily ]] || day='*'
+    printf '%d %d * * %s /bin/ota scheduled\n' "$((10#${at#*:}))" "$((10#${at%:*}))" "$day"
+}
+schedule_log() {
+    logger -t g7615ota "自动更新 · $*" 2>/dev/null || :
+}
+schedule_due() {
+    read_schedule
+    [[ $enabled = 1 ]] || exit 0
+    local day clock stamp
+    stamp=$(date '+%Y%m%d %w %H:%M %s') || die '无法读取系统时间。'
+    read -r run_date day clock started <<< "$stamp"
+    [[ $run_date =~ ^[0-9]{8}$ && $day =~ ^[0-6]$ && $started =~ ^[0-9]{10}$ ]] ||
+        die '系统时间无效。'
+    [[ $clock = "$at" && ( $weekday = daily || $weekday = "$day" ) ]] || exit 0
+    # The image's sysntpd hotplug hook creates this file on a stratum event.
+    [[ -f /var/state/ntp_last_sync ]] || { schedule_log '系统尚未校时，跳过本次更新。'; exit 0; }
+    selected="$weekday $at"
+    [[ ! -f last-run || $(<last-run) != "$run_date $selected" ]] || exit 0
+    printf '%s\n' "$run_date $selected" >last-run
+    schedule_log '正在检查新版本。'
+}
+check_attempt() {
+    local previous
+    previous=$(uci -q get g7615ota.timer.attempted || :)
+    [[ -z $previous || ( $previous =~ ^[1-9][0-9]{9}$ && $build > $previous ) ]] ||
+        die '此版本已尝试自动升级，请手动检查。'
+}
+schedule_confirm() {
+    # Disabling or changing a timer during the download cancels the write.
+    schedule_lock
+    read_schedule
+    [[ $enabled = 1 && "$weekday $at" = "$selected" && -f last-run &&
+        $(<last-run) = "$run_date $selected" ]] || die '定时设置已变更，取消本次自动升级。'
+    local now
+    now=$(date +%s)
+    [[ -f /var/state/ntp_last_sync ]] && (( now >= started && now - started <= 600 )) ||
+        die '系统时间发生变化或等待过久，取消本次自动升级。'
+    check_attempt
+    # Only mark real submissions, not checks, download errors or failed tests.
+    uci set "g7615ota.timer.attempted=$build" && uci commit g7615ota ||
+        die '无法记录升级版本，已取消自动升级。'
+}

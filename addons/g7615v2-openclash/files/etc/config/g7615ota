@@ -1,3 +1,8 @@
 config source 'github'
 	option repository ''
 	option public_key ''
+
+config schedule 'timer'
+	option enabled '0'
+	option weekday 'daily'
+	option time '04:00'

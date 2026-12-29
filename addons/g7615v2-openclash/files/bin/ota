@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# G7615V2 only. No scheduler, unattended checks, arbitrary URLs or force mode.
+# G7615V2 only. Manual and explicitly scheduled upgrades share the same checks.
 set -euo pipefail
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
@@ -18,18 +18,34 @@ case "$action" in
     '') exit 0 ;;
     check) exit 1 ;; # QuickStart background checks are disabled.
     info|address|source|manual-check|download|start-download|preflight|apply|clear) ;;
+    schedule|set-schedule|cron-line|scheduled) ;;
     *) die '未知操作' ;;
 esac
 
 work=/tmp/g7615v2-ota
 mkdir -m 700 "$work" 2>/dev/null || [[ -d $work && -O $work && ! -L $work ]] || die '缓存目录异常'
 cd "$work"
+case "$action" in
+    schedule|set-schedule|cron-line|scheduled|source)
+        source "$base/ota-schedule"
+        case "$action" in
+            schedule) read_schedule; printf '%s %s %s\n' "$enabled" "$weekday" "$at"; exit 0 ;;
+            set-schedule) shift; save_schedule "$@"; exit 0 ;;
+            cron-line) emit_cron; exit 0 ;;
+            scheduled) [[ $# = 1 ]] || die '不支持的定时参数。' ;;
+        esac
+        ;;
+esac
 # Rendering a page during a download must never take the writer lock or
 # unlink a worker's partial file.
 if [[ $action != address ]]; then
     exec 9< .
     flock -n 9 || die '已有更新操作正在执行'
     trap 'rm -f -- partial key.new' EXIT
+fi
+if [[ $action = scheduled ]]; then
+    schedule_due
+    trap 'rm -f -- partial key.new pending pending.sig; schedule_log "${failure:-更新中断，本次未完成。}"' EXIT
 fi
 
 validate_source() {
@@ -63,6 +79,9 @@ if [[ $action = address ]]; then
 fi
 if [[ $action = source ]]; then
     [[ $# = 2 ]] || die '请输入 GitHub 仓库地址。'
+    schedule_lock
+    previous_repo=$repo
+    previous_key=$key
     new=${2:-}
     new=${new#https://github.com/}
     new=${new%/}
@@ -88,7 +107,17 @@ if [[ $action = source ]]; then
         uci set "g7615ota.github.repository=$repo"
         uci set "g7615ota.github.public_key=$key"
     fi
+    read_schedule
+    changed=0
+    if [[ $enabled = 1 && ( $previous_repo != "$repo" || $previous_key != "$key" ) ]]; then
+        # Consent never silently transfers to another repository or signer.
+        uci set g7615ota.timer.enabled=0
+        changed=1
+    fi
     uci commit g7615ota
+    if [[ $changed = 1 ]]; then
+        /etc/init.d/g7615ota reload >/dev/null 2>&1 || :
+    fi
     clear_cache
     echo '已保存。'
     exit 0
@@ -122,15 +151,16 @@ fetch() {
     mv -f partial "$4"
 }
 verify_release() {
-    [[ -f release && -f release.sig ]] || die '请先检查更新'
-    usign -V -q -p key.pub -m release -x release.sig 2>/dev/null || die '发布清单签名无效'
-    read -r format origin board layout flavor build size digest < release || die '清单缺失'
+    local manifest=${1:-release}
+    [[ -f $manifest && -f $manifest.sig ]] || die '请先检查更新'
+    usign -V -q -p key.pub -m "$manifest" -x "$manifest.sig" 2>/dev/null || die '发布清单签名无效'
+    read -r format origin board layout flavor build size digest < "$manifest" || die '清单缺失'
     [[ $format = v1 && $origin = "$repo" && $board = zte_g7615v2 &&
        $layout = ubi-root-first-v1 && $flavor = openclash &&
        $build =~ ^[1-9][0-9]{9}$ && $size =~ ^[1-9][0-9]{0,8}$ &&
        $digest =~ ^[0-9a-f]{64}$ ]] || die '仓库、机型、分区方案、版本或校验值不匹配'
     printf 'v1 %s zte_g7615v2 ubi-root-first-v1 openclash %s %s %s\n' \
-        "$repo" "$build" "$size" "$digest" | cmp -s - release || die '清单含多余内容'
+        "$repo" "$build" "$size" "$digest" | cmp -s - "$manifest" || die '清单含多余内容'
     (( size >= 1048576 && size <= 100663296 )) || die '固件大小超出本机 OTA 限制'
     (( build >= G7615V2_BUILD )) || die '拒绝安装较旧版本'
 }
@@ -228,20 +258,63 @@ record_progress() {
 download_image() {
     fetch "download/$asset-$build/$asset.bin" "$size" 300 image.bin
     record_progress VERIFYING
+    # A scheduled run re-authenticates the manifest before the same preflight.
+    [[ $action != scheduled ]] || return 0
     verify_image
     record_progress READY
 }
 download_failed() {
     rm -f -- partial image.bin key.new
     record_progress ERROR "${failure:-下载中断，请重新检查更新。}"
+    if [[ $action = scheduled ]]; then schedule_log "${failure:-下载中断。}"; fi
 }
+
+check_latest() {
+    fetch "latest/download/$asset.txt" 1024 20 "$1"
+    fetch "latest/download/$asset.txt.sig" 2048 20 "$1.sig"
+    verify_release "$1"
+}
+
+if [[ $action = scheduled ]]; then
+    # Keep manual downloads intact on a network failure or invalid signature.
+    check_latest pending
+    if (( build == G7615V2_BUILD )); then
+        rm -f -- pending pending.sig
+        trap - EXIT
+        schedule_log '当前已是最新版本'
+        exit 0
+    fi
+    check_attempt
+    mv -f pending release
+    mv -f pending.sig release.sig
+    rm -f -- progress progress.new
+    if ! image_matches; then
+        rm -f -- image.bin
+        download_space
+        record_progress DOWNLOADING
+        trap download_failed EXIT
+        download_image
+    fi
+    # Repeat authentication and the native preflight immediately before
+    # submission, including when the download already exists in RAM.
+    requested=$digest
+    verify_release
+    [[ $digest = "$requested" ]] && (( build > G7615V2_BUILD )) || die '固件清单已变更。'
+    verify_image
+    trap 'rm -f -- partial key.new; schedule_log "${failure:-自动更新中断。}"' EXIT
+    record_progress READY
+    install_space
+    schedule_confirm
+    rm -f -- progress
+    schedule_log "提交构建 $build，保留配置并重启。"
+    trap - EXIT
+    exec /sbin/sysupgrade "$work/image.bin" >upgrade.log 2>&1
+fi
 
 if [[ $action = manual-check ]]; then
     rm -f -- release release.sig progress progress.new
     trap 'rm -f -- partial key.new image.bin' EXIT
-    fetch "latest/download/$asset.txt" 1024 20 release
-    fetch "latest/download/$asset.txt.sig" 2048 20 release.sig
-    verify_release
+    check_latest release
     if (( build == G7615V2_BUILD )); then
         echo '当前已是最新版本'
         exit 0

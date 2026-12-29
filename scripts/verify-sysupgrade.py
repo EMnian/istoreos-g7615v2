@@ -153,7 +153,13 @@ def check_rootfs(payload, unsquashfs, addons):
                     "Missing LAN terminal dependency or startup link")
             require(not any(path.startswith("etc/ttyd/") for path in files),
                     "Terminal TLS identity must be generated per device")
-            print("Verified OpenClash, pinned ARM64 Mihomo, manual OTA sources and LAN terminal.")
+            require({"etc/rc.d/S99g7615ota", "usr/sbin/crond", "usr/libexec/g7615v2/ota-schedule",
+                     "etc/hotplug.d/ntp/00-savelatest"} <= files,
+                    "Missing scheduled OTA service, crond or clock sync hook")
+            require(b"option enabled '0'" in content("etc/config/g7615ota")
+                    and b"/bin/ota" not in content("etc/crontabs/root"),
+                    "Automatic OTA must be opt-in and leave the system crontab alone")
+            print("Verified OpenClash, pinned ARM64 Mihomo, manual and opt-in scheduled OTA and LAN terminal.")
         for path in ("sbin/sysupgrade", "lib/upgrade/nand.sh", "usr/sbin/ubiupdatevol",
                      "usr/sbin/ubiblock", "usr/sbin/ubidetach", "usr/sbin/ubiattach",
                      "usr/sbin/ubimkvol", "usr/sbin/ubirmvol", "usr/sbin/flash_erase",

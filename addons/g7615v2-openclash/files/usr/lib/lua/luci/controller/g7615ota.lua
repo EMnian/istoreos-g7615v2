@@ -72,12 +72,21 @@ local function snapshot()
     return state
 end
 
-local function render(message, location)
+local function valid_timer(day, at)
+    return type(day) == "string" and (day == "daily" or day:match("^[0-6]$")) and
+        type(at) == "string" and at:match("^%d%d:[0-5]%d$") and tonumber(at:sub(1,2)) < 24
+end
+
+local function render(message, location, notice)
     local phase, build, bytes, digest = (message or ""):match("^(%u+) (%d+) (%d+) (%x+)$")
     local data = not message and snapshot() or {
         message = message, phase = phase, build = build, bytes = tonumber(bytes), digest = digest
     }
     data.repository = location or address()
+    local enabled, day, at = output("schedule"):match("^([01]) (%w+) (%d%d:%d%d)$")
+    if not valid_timer(day, at) then enabled, day, at = "0", "daily", "04:00" end
+    data.timer_on, data.timer_day, data.timer_at = enabled == "1", day, at
+    data.timer_notice = notice
     luci.http.header("Cache-Control", "no-store")
     luci.template.render("g7615ota", data)
 end
@@ -100,6 +109,21 @@ function run()
         luci.http.header("Cache-Control", "no-store")
         luci.http.prepare_content("application/json")
         return luci.http.write_json(result)
+    elseif action == "schedule" then
+        local enabled, day, at = form("enabled"), form("weekday"), form("time")
+        if (enabled ~= nil and enabled ~= "1") or not valid_timer(day, at) then
+            return render(nil, nil, "ERROR 请选择有效的更新周期和时间。")
+        end
+        -- Bind consent to the source shown when the page was opened. There
+        -- is no HTTP route for the timer worker or an unattended apply.
+        local source = form("timer_repository")
+        if enabled and (type(source) ~= "string" or #source > 192 or
+            not source:match("^https://github%.com/[%w%-]+/[%w._%-]+$")) then
+            return render(nil, nil, "ERROR 请刷新页面后重试。")
+        end
+        local result = invoke("set-schedule " .. (enabled or "0") .. " " .. day .. " " .. at ..
+            (enabled and (" " .. luci.util.shellquote(source)) or ""))
+        return render(nil, nil, result)
     elseif action == "source" or action == "manual-check" then
         local repo = form("repository")
         if form("public_key") ~= nil or form("trust") ~= nil then
