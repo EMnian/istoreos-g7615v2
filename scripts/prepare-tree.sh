@@ -15,6 +15,11 @@ fi
 base=$(cd -- "$1" && pwd)
 donor=$(cd -- "$2" && pwd)
 build=$3
+: "${OPENONU_ARCHIVE:?Specify a pinned r22 source tarball}"
+[[ -f "$OPENONU_ARCHIVE" ]] || exit 2
+if [[ -L "$build" || ( -e "$build" && ! -f "$build/.plan-b-scratch" ) || -e "$build/target/linux/generic/kernel-7.4" ]]; then
+    echo "Choose a new Plan B build directory" >&2; exit 2
+fi
 
 for checkout in "$base:$ISTOREOS_COMMIT" "$donor:$ZWRT_COMMIT"; do
     path=${checkout%:*}
@@ -27,7 +32,7 @@ done
 
 if [[ ! -e "$build" ]]; then
     git clone --no-hardlinks -- "$base" "$build"
-    touch "$build/.g7615v2-build-tree"
+    touch "$build/.g7615v2-build-tree" "$build/.plan-b-scratch"
     printf '%s\n' "$profile" > "$build/.g7615v2-profile"
 fi
 build=$(cd -- "$build" && pwd)
@@ -135,6 +140,7 @@ if text.count(entry) != 1:
 istore.write_text(text.replace(entry, r'\#/packages/[^/]*/\(base', 1))
 PY
 
+python3 "$project/variants/plan-b-7.4/prepare.py" "$build" "$donor" "$OPENONU_ARCHIVE"
 install -m 0644 "$project/config/feeds.conf" "$build/feeds.conf"
 install -m 0644 "$project/config/g7615v2-$profile.seed" "$build/.config"
 printf 'Prepared G7615 V2 %s target at %s\n' "$profile" "$build"

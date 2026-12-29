@@ -1,0 +1,291 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Host-only harness. @ markers are filled from the patched, hash-checked
+ * mt76 sources by verify-radio.py. No kernel or physical NIC is accessed. */
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef uint64_t u64;
+#define READ_ONCE(x) (x)
+#define WRITE_ONCE(x,v) ((x)=(v))
+#define HZ 100UL
+#define time_after(a,b) ((long)((b)-(a)) < 0)
+#define time_after_eq(a,b) ((long)((a)-(b)) >= 0)
+#define msecs_to_jiffies(n) (((n) * HZ + 999) / 1000)
+#define BIT_ULL(n) (1ULL << (n))
+#define min_t(t,x,y) ((t)(x) < (t)(y) ? (t)(x) : (t)(y))
+#define max_t(t,x,y) ((t)(x) > (t)(y) ? (t)(x) : (t)(y))
+#define clamp_t(t,x,a,b) ((t)(x) < (t)(a) ? (t)(a) : min_t(t,x,b))
+#define div64_u64(a,b) ((a)/(b))
+#define atomic64_inc(x) (++*(x))
+/* Only the 12-bit sequence space and the hardware-to-software handoff
+ * are exercised. Normal queue delivery is outside this model. */
+#define ieee80211_sn_sub(a,b) (((a)-(b)) & 4095U)
+#define ieee80211_sn_add(a,b) (((a)+(b)) & 4095U)
+#define __skb_unlink(x,y) ((void)0)
+#define __skb_queue_tail(x,y) ((void)0)
+#define mt76_rx_aggr_release_frames(t,f,n) ((t)->nframes=0)
+struct rx {
+    bool started, zte_lazy_start, zte_lazy_grace;
+    u16 head, size, nframes, zte_lazy_anchor;
+    unsigned long zte_lazy_until;
+    u64 zte_lazy_seen_mask;
+};
+static bool rx_accept(struct rx *tid, u16 seqno, unsigned long jiffies)
+{
+    u16 head = tid->head, size = tid->size;
+    bool sn_less = ieee80211_sn_sub(seqno, head) >= 2048;
+    @FIRST@
+    if (sn_less) {
+        @GRACE@
+        return false;
+    }
+out:
+    return true;
+}
+static void reorder_tests(void)
+{
+    struct rx t = {.head=343, .size=64, .nframes=2, .zte_lazy_start=true};
+    assert(rx_accept(&t, 5, 100));
+    assert(t.started && t.head == 5 && t.zte_lazy_until == 102 && !t.nframes);
+    assert(rx_accept(&t, 4, 101) && !rx_accept(&t, 4, 101));
+    assert(rx_accept(&t, 4095, 101) && !rx_accept(&t, 4095, 101));
+    assert(rx_accept(&t, 4037, 101) && !rx_accept(&t, 4036, 101)); /* 64 and 65 */
+    assert(rx_accept(&t, 3, 102) && !rx_accept(&t, 2, 103));
+    assert(!t.zte_lazy_grace && t.head == 5);
+    t.zte_lazy_start = true;
+    assert(rx_accept(&t, 5, 200) && rx_accept(&t, 4, 201));
+    t.head = 70;
+    assert(!rx_accept(&t, 3, 202) && !t.zte_lazy_grace);
+    puts("PASS reorder: first-frame anchor, stale queue branch, dedup, 12-bit wrap, 64/65 boundary, 20ms timeout, restart and head advance");
+}
+struct smooth {
+    unsigned long amsdu_last_chg[2];
+    u8 amsdu_tier[2], amsdu_good_wins[2];
+    u64 amsdu_upshifts, amsdu_downshifts;
+};
+@COOLDOWN@
+static int command, command_error;
+static int fake_mcu(u8 num, bool enable)
+{
+    command = enable ? num : 0;
+    return command_error;
+}
+#define cfg80211_calculate_bitrate(rate) (bitrate)
+#define container_of(p,t,m) ((struct ieee80211_vif *)0)
+#define mt7915_mcu_set_sta_hw_amsdu(d,v,s,n,e) ((void)(v),fake_mcu(n,e))
+static int amsdu(struct smooth *sm, int idx, u32 d_p, u32 d_r, u32 d_f, u32 bitrate,
+                 bool dyn_on, unsigned long now)
+{
+    u8 cur_t, want_t;
+    command = -1;
+    now = msecs_to_jiffies(now);
+    @AMSDU@
+    return command;
+}
+static void amsdu_tests(void)
+{
+    struct smooth sm = {0};
+    assert(amsdu(&sm,0,19,70,0,120,true,500)==-1); /* small sample */
+    assert(amsdu(&sm,0,80,20,0,1500,true,1000)==2);
+    assert(amsdu(&sm,0,60,40,0,1500,true,3000)==0);
+    assert(sm.amsdu_tier[0]==2 && sm.amsdu_tier[1]==0);
+    for (int i=1; i<=3; ++i)
+        assert(amsdu(&sm,0,100,0,0,1500,true,3000+i*1000)==-1);
+    assert(amsdu(&sm,0,100,0,0,1500,true,7000)==2);
+    assert(amsdu(&sm,0,100,0,0,1500,true,9000)==-1);
+    assert(amsdu(&sm,0,100,0,0,1500,true,11000)==-1);
+    assert(amsdu(&sm,0,100,0,0,1500,true,13000)==8);
+    assert(sm.amsdu_downshifts==2 && sm.amsdu_upshifts==2);
+    assert(amsdu(&sm,1,50,0,0,360,true,14000)==2);
+    command_error = 1;
+    assert(amsdu(&sm,1,50,0,0,150,true,16000)==0 && sm.amsdu_tier[1]==1);
+    command_error = 0;
+    assert(amsdu(&sm,1,50,0,0,150,true,18000)==0);
+    assert(amsdu(&sm,1,50,0,0,150,false,20000)==8);
+    puts("PASS dynamic A-MSDU: 8/2/off, retries, slow PHY, cooldown, recovery, per-STA isolation, failed MCU command, disabled policy");
+}
+
+/* Test soft-cap accounting with synthetic hardware ID and packet priority.
+ * These hooks model the lock and bitset, not parallel TX. */
+@FREE_THR@
+#define MT76_N_WCIDS 8
+#define MT_TXQ_VO 0
+#define MT_TXQ_PSD 4
+struct mt76_dev {
+    u16 chip, token_size, token_count, token_active_stas, token_throttled_cnt;
+    bool token_soft_cap_dis, host_light_wmm_dis;
+    u64 host_light_wmm_vi;
+    u16 token_wcid[8];
+    bool token_wcid_throttled[8];
+    u64 token_sta_throttled;
+    int token_lock;
+};
+struct mt76_wcid {u16 idx; bool sta;};
+#include <arpa/inet.h>
+#include <linux/if_ether.h>
+#define IEEE80211_TX_CTL_HW_80211_ENCAP 1U
+#define IEEE80211_AC_BE 2U
+#define IEEE80211_AC_VI 1U
+struct sk_buff {
+    unsigned int priority, flags, mapping, headlen;
+    u16 protocol;
+    u8 data[80];
+};
+#define IEEE80211_SKB_CB(s) (s)
+#define skb_headlen(s) ((s)->headlen)
+#define skb_get_queue_mapping(s) ((s)->mapping)
+#define is_multicast_ether_addr(mac) ((mac)[0] & 1U)
+static inline u16 get_unaligned_be16(const u8 *p)
+{
+    return ((u16)p[0] << 8) | p[1];
+}
+static inline void be(u8 *p, u16 value)
+{
+    p[0] = value >> 8;
+    p[1] = value & 255;
+}
+/* Header-only fixtures run exclusively in this process. */
+static struct sk_buff plain_packet(void)
+{
+    struct sk_buff p = {.flags=IEEE80211_TX_CTL_HW_80211_ENCAP,
+                        .headlen=60, .mapping=IEEE80211_AC_BE};
+    be(p.data+12, ETH_P_IP);
+    p.data[14]=0x45;
+    p.data[23]=IPPROTO_TCP;
+    be(p.data+16, 40);
+    return p;
+}
+@PARSE@
+@VIP@
+@WMM@
+
+#define mt76_chip(d) ((d)->chip)
+#define test_bit(i,buf) ((buf)[i])
+#define spin_lock_bh(p) assert(++*(p) == 1)
+#define spin_unlock_bh(p) assert(--*(p) == 0)
+static inline bool __test_and_set_bit(unsigned i, bool *b)
+{
+    bool old = b[i]; b[i] = true; return old;
+}
+@CAP@
+@THROTTLE@
+@OVER@
+
+#undef container_of
+#define container_of(p,t,m) (&peer)
+static int queue(struct mt76_dev *dev, struct mt76_wcid *wcid,
+                 struct sk_buff *skb, bool wme)
+{
+    struct {bool wme;} peer={.wme=wme};
+    bool is_8023=true, amsdu_en=true, light_vi=false;
+    u16 ac=skb_get_queue_mapping(skb);
+    @VI@
+    assert(amsdu_en != light_vi);
+    return ac;
+}
+static void packet_tests(void)
+{
+    struct mt76_dev dev={.chip=0x7906};
+    struct mt76_wcid a={.idx=1, .sta=true};
+    struct sk_buff p=plain_packet();
+    u8 *v4=p.data+14;
+    assert(!mt76_skb_is_control_vip(&p));
+    assert(queue(&dev,&a,&p,true)==IEEE80211_AC_BE);
+    p.priority=6;
+    assert(mt76_skb_is_control_vip(&p));
+    p.priority=0;
+    v4[9]=IPPROTO_UDP;
+    be(v4+22,53);
+    assert(queue(&dev,&a,&p,false)==IEEE80211_AC_BE);
+    dev.host_light_wmm_dis=true;
+    assert(queue(&dev,&a,&p,true)==IEEE80211_AC_BE);
+    dev.host_light_wmm_dis=false;
+    assert(queue(&dev,&a,&p,true)==IEEE80211_AC_VI);
+    assert(dev.host_light_wmm_vi==1);
+    v4[1]=4;
+    assert(!mt76_skb_is_light_wmm_vi(&p));
+    v4[1]=3;
+    assert(mt76_skb_is_light_wmm_vi(&p));
+    v4[1]=0;
+    p.data[0]=1;
+    assert(!mt76_skb_is_light_wmm_vi(&p));
+    p.data[0]=0;
+    be(v4+22,123);
+    assert(mt76_skb_is_light_wmm_vi(&p));
+    be(v4+22,67);
+    assert(mt76_skb_is_control_vip(&p) && mt76_skb_is_light_wmm_vi(&p));
+    v4[9]=IPPROTO_ICMP;
+    be(v4+2,128);
+    assert(mt76_skb_is_light_wmm_vi(&p));
+    be(v4+2,129);
+    assert(!mt76_skb_is_light_wmm_vi(&p));
+    be(p.data+12, ETH_P_8021Q);
+    be(p.data+16, ETH_P_ARP);
+    assert(mt76_skb_is_control_vip(&p));
+    p=plain_packet();
+    be(p.data+12, ETH_P_PAE);
+    assert(mt76_skb_is_control_vip(&p));
+    u8 *v6=p.data+14;
+    memset(v6,0,44);
+    be(p.data+12, ETH_P_IPV6);
+    v6[0]=0x60;
+    v6[6]=IPPROTO_ICMPV6;
+    be(v6+4,16);
+    v6[40]=135;
+    assert(mt76_skb_is_control_vip(&p) && mt76_skb_is_light_wmm_vi(&p));
+    v6[6]=IPPROTO_UDP;
+    be(v6+40,546);
+    assert(mt76_skb_is_control_vip(&p) && mt76_skb_is_light_wmm_vi(&p));
+    puts("PASS host WMM and control exemptions: WME, VO, DNS, NTP, DHCPv4/v6, ND, EAPOL, VLAN ARP, small ICMP, TCP, DSCP, multicast");
+}
+
+static void contention_tests(void)
+{
+    struct mt76_dev dev = {.chip=0x7906, .token_size=1024, .token_count=900, .token_active_stas=1};
+    struct mt76_wcid a = {.idx=1,.sta=true}, b = {.idx=2,.sta=true};
+    struct sk_buff p = plain_packet();
+    assert(mt76_token_wcid_cap(1024,1)==1024);
+    assert(mt76_token_wcid_cap(1024,2)==384);
+    assert(mt76_token_wcid_cap(1024,4)==224);
+    assert(mt76_token_wcid_cap(1024,12)==96);
+    dev.token_wcid[1]=500;
+    assert(!mt76_tx_wcid_over_soft_cap(&dev,2,&p,&a));
+    dev.token_active_stas=2;
+    dev.token_count=511;
+    assert(!mt76_tx_wcid_over_soft_cap(&dev,2,&p,&a));
+    dev.token_count=512;
+    p.priority=6;
+    assert(!mt76_tx_wcid_over_soft_cap(&dev,2,&p,&a));
+    p.priority=0;
+    assert(!mt76_tx_wcid_over_soft_cap(&dev,MT_TXQ_VO,&p,&a));
+    assert(!mt76_tx_wcid_over_soft_cap(&dev,MT_TXQ_PSD,&p,&a));
+    dev.token_wcid[1]=383;
+    assert(!mt76_tx_wcid_over_soft_cap(&dev,2,&p,&a));
+    dev.token_wcid[1]=384;
+    assert(mt76_tx_wcid_over_soft_cap(&dev,2,&p,&a));
+    assert(mt76_tx_wcid_over_soft_cap(&dev,2,&p,&a));
+    assert(!mt76_tx_wcid_over_soft_cap(&dev,2,&p,&b));
+    assert(dev.token_throttled_cnt==1 && dev.token_sta_throttled==1 && dev.token_lock==0);
+    dev.token_wcid[1]=288;
+    assert(mt76_tx_wcid_is_throttled(&dev,&a));
+    dev.token_wcid[1]=287;
+    assert(!mt76_tx_wcid_is_throttled(&dev,&a));
+    dev.token_wcid[1]=500;
+    dev.token_soft_cap_dis=true;
+    assert(!mt76_tx_wcid_over_soft_cap(&dev,2,&p,&a));
+    puts("PASS per-station TX: 1/2/4/12 clients, token budget, priority bypass, idempotent throttle, release threshold, disabled policy");
+}
+
+int main(void)
+{
+    reorder_tests();
+    amsdu_tests();
+    packet_tests();
+    contention_tests();
+    return 0;
+}

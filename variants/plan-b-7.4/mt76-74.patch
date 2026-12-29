@@ -1,0 +1,14 @@
+Subject: [PATCH] mt7915: pass the station WCID to the 7.4 WED PPE helper
+
+--- a/mt7915/mac.c
++++ b/mt7915/mac.c
+@@ -273,7 +273,8 @@
+ 
+ 	mtk_wed_device_ppe_check(&dev->mt76.mmio.wed, skb,
+ 				 FIELD_GET(MT_DMA_PPE_CPU_REASON, info),
+-				 FIELD_GET(MT_DMA_PPE_ENTRY, info));
++				 FIELD_GET(MT_DMA_PPE_ENTRY, info),
++				 msta->wcid.idx);
+ }
+ 
+ static int

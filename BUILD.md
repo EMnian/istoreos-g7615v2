@@ -1,6 +1,6 @@
 # G7615V2 构建与来源
 
-本次构建号为 `2026122902`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
+本次构建号为 `2026122903`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
 
 ## 锁定的源代码
 
@@ -8,20 +8,29 @@
 | --- | --- |
 | iStoreOS | [1face012db](https://github.com/istoreos/istoreos/tree/1face012db45c60465ee7c038e192989dcc06d05) |
 | ZWRT | [357a899b0b](https://github.com/fxfall/ZWRT/tree/357a899b0bf523a15bd54599cfa7c78432c957d7) |
-| Linux | [7.3.10](https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz) 及上述两棵源码树中的补丁 |
+| OpenONU | [r22 · 233d68ff4c](https://github.com/OpenONU/OpenONU/tree/233d68ff4cac388f5f2771e16e7750dc91735ceb) · 7.4 补丁基础 |
+| Linux | [7.4](https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.4.tar.xz) · 镜像和模块版本 `7.4.0`，归档摘要见[锁定配置](config/sources.env) |
 | 软件包与 feeds | [锁定的 feeds](config/feeds.conf)、[构建配置](buildinfo/config.buildinfo)、[镜像包清单](buildinfo/firmware.manifest)及[对应配方、下载文件与校验值](buildinfo/package-inventory.tsv) |
 | OpenClash | [v0.48.002](https://github.com/vernesong/OpenClash/tree/e553e82e01c697aefbe1555261a503f425e00ccd) |
 | Mihomo | [v1.19.36 对应源码](https://github.com/MetaCubeX/mihomo/tree/d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0)及[上游 Release](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36) |
 | QuickStart | [v0.18.0 对应源码](https://github.com/istoreos/quickstart/tree/96006d9c3930715ebae56ac8fdb0c1fc97370a6b) |
 | 网页终端 | [ttyd 1.7.7](https://github.com/tsl0922/ttyd/tree/1.7.7) 和[本项目修改](addons/ttyd/) |
 
+## Linux 7.4 与无线
+
+[准备脚本](variants/plan-b-7.4/prepare.py)核对 OpenONU 源码归档摘要和提交号，从中选取 338 个通用补丁及 89 个平台补丁。Linux 7.4 已包含 `MTD_VIRT_CONCAT`，故排除重复的 497，保留中兴 OF 拼接驱动。刷新 103、264、319 的上下文。最终使用的补丁见[摘要列表](buildinfo/linux-patches.sha256)。
+
+使用 02 的 ZWRT 补丁 428、737、741，适配 `br_fdb_dst_port()`，内核准备阶段会检查 [12 个驱动文件](variants/plan-b-7.4/driver-sha256sums)。沿用 backports 6.18.67 r2、mt76 be5ce791 r10 和 MT7916 固件。无线只变更[多播地址计数接口](variants/plan-b-7.4/mac80211-74.patch)和 [WED WCID 参数](variants/plan-b-7.4/mt76-74.patch)。保留 WOE 重排序、软件回退与恢复、动态 A-MSDU（8、2、关闭）、按终端限制发送令牌、轻量 WMM 和省电终端限速。
+
+[离线测试](variants/plan-b-7.4/verify-radio.py)覆盖重排序窗口与超时、聚合状态转换及 1、2、4、12 个模拟终端的调度。已检查 120 个模块的强符号依赖和无线模块引用的 57 个 NPU 接口，详见[构建检查记录](buildinfo/wireless-checks.txt)。这些检查无法测量真实吞吐、漫游和光回传稳定性。
+
 ## FTTR 与网络
 
-本次同步 [ZWRT 的 XPCS 补丁](https://github.com/fxfall/ZWRT/commit/357a899b0bf523a15bd54599cfa7c78432c957d7)，10GBASE-R 支持列表新增 10GBASE-CR 和 10GBASE-T。该提交还调整 ZX279132 的 XMAC1 逻辑。G7615V2 使用 ZX279133，未移植 G100 的板级配置，也未改变 2.5G 电口的速率。
+沿用 [ZWRT 的 XPCS 补丁](https://github.com/fxfall/ZWRT/commit/357a899b0bf523a15bd54599cfa7c78432c957d7)，10GBASE-R 支持列表新增 10GBASE-CR 和 10GBASE-T。该提交还调整 ZX279132 的 XMAC1 逻辑。G7615V2 使用 ZX279133，未移植 G100 的板级配置，也未改变 2.5G 电口的速率。
 
 本版采用 [ZWRT #663](https://github.com/fxfall/ZWRT/pull/663) 引入的 `zte-fttrd 1.0.0-r36`。接收模式为 `auto` 时，根据[板型](https://github.com/fxfall/ZWRT/blob/357a899b0bf523a15bd54599cfa7c78432c957d7/package/zte/zte-fttrd/src/zte_fttrd.c#L292-L296)和[接收器类型与芯片 ID](https://github.com/fxfall/ZWRT/blob/357a899b0bf523a15bd54599cfa7c78432c957d7/package/zte/zte-fttrd/src/zx201_olt.c#L380-L400)选择参数。设备树首项为 `zte,g7615v2`、原生 1.244G 且 mini-OLT 芯片 ID 为 `0xffffffff` 时，新设置名为 `g7615v2`。手动选择 `stock` 会使用另一套参数。FTTR 默认仍关闭。升级时保留已有设置。
 
-移植范围还包括 [ZX279133 的 PCIe 复位与链路训练补丁](https://github.com/fxfall/ZWRT/blob/357a899b0bf523a15bd54599cfa7c78432c957d7/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch)、mt76 r10 和 PON 工具更新。无线硬件继续使用 MT7916。没有引入其他机型的分区、启动或安装脚本。
+保留 G7615V2 单板配置、PON 工具、FTTR 接收策略和原有 NAND 布局。G1612 光回传需在实机上验证。
 
 ## 首页测速
 
@@ -49,13 +58,20 @@
 
 ## 构建
 
-在区分大小写的 Linux 文件系统上使用普通用户。准备 OpenWrt 编译依赖、Git、Python 3 和 squashfs-tools。从本版本的源码目录执行以下命令。
+在区分大小写的 Linux 文件系统上使用普通用户，准备 OpenWrt 编译依赖、Git、curl、Python 3.10 或更新版本及 squashfs-tools。无线检查还使用 GNU binutils、kmod、支持 ASan 和 UBSan 的 C 编译器。本次使用 ARM64 Linux。
+
+本标签已包含 `.plan-b-project` 和 7.4 构建配置，无需再次执行 `stage.py`。从完整源码目录开始，使用新的 `work/tree-sysupgrade` 目录。
 
 ~~~sh
 set -eu
 umask 022
 . ./config/sources.env
 mkdir -p work
+export OPENONU_ARCHIVE="$PWD/work/openonu-r22.tar.gz"
+curl --fail --location --proto '=https' --proto-redir '=https' \
+  "https://codeload.github.com/OpenONU/OpenONU/tar.gz/$OPENONU_COMMIT" \
+  --output "$OPENONU_ARCHIVE"
+echo "$OPENONU_ARCHIVE_SHA256  $OPENONU_ARCHIVE" | sha256sum -c -
 git clone --depth=1 --branch istoreos-25.12 "$ISTOREOS_URL" work/istoreos
 git -C work/istoreos fetch --depth=1 origin "$ISTOREOS_COMMIT"
 git -C work/istoreos checkout --detach "$ISTOREOS_COMMIT"
@@ -64,7 +80,9 @@ git -C work/zwrt fetch --depth=1 origin "$ZWRT_COMMIT"
 git -C work/zwrt checkout --detach "$ZWRT_COMMIT"
 bash scripts/prepare-tree.sh work/istoreos work/zwrt work/tree-sysupgrade sysupgrade
 G7615_OPENCLASH=1 bash scripts/configure-tree.sh work/tree-sysupgrade
-bash scripts/build.sh work/tree-sysupgrade 3
+bash scripts/build.sh work/tree-sysupgrade 2
+(cd work/tree-sysupgrade && sha256sum -c ../../buildinfo/linux-patches.sha256)
+python3 -B variants/plan-b-7.4/verify-radio.py work/tree-sysupgrade
 ~~~
 
 输出目录为 `work/tree-sysupgrade/bin/targets/zte/zx279133/`。构建过程会从上游获取[锁定的软件包和组件](config/openclash.env)。实际软件包来源及摘要见上表。同一源码重新构建时，主机环境和本地生成的签名材料可能使二进制摘要不同。

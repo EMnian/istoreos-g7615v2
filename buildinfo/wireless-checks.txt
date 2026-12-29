@@ -1,0 +1,22 @@
+PASS wireless sources match 02 except two exact API adapters
+PASS reorder: first-frame anchor, stale queue branch, dedup, 12-bit wrap, 64/65 boundary, 20ms timeout, restart and head advance
+PASS dynamic A-MSDU: 8/2/off, retries, slow PHY, cooldown, recovery, per-STA isolation, failed MCU command, disabled policy
+PASS host WMM and control exemptions: WME, VO, DNS, NTP, DHCPv4/v6, ND, EAPOL, VLAN ARP, small ICMP, TCP, DSCP, multicast
+PASS per-station TX: 1/2/4/12 clients, token budget, priority bypass, idempotent throttle, release threshold, disabled policy
+drivers/net/ethernet/zte/zx279133-host.c: OK
+drivers/net/ethernet/zte/zx279133-host.h: OK
+drivers/net/ethernet/zte/zx279133-idm.c: OK
+drivers/net/ethernet/zte/zx279133-mac.c: OK
+drivers/net/ethernet/zte/zx279133-meter.c: OK
+drivers/net/ethernet/zte/zx279133-np.c: OK
+drivers/net/ethernet/zte/zx279133-offload-api.c: OK
+drivers/net/ethernet/zte/zx279133-offload.c: OK
+drivers/net/ethernet/zte/zx279133-wifi.c: OK
+drivers/net/ethernet/zte/zx279133-wifi.h: OK
+drivers/net/ethernet/zte/zx279133.h: OK
+include/linux/zte_woe.h: OK
+PASS 7.4 backports version parsing and WOE build flags for reorder, TX, WMM, MT7915 WOE
+PASS 120 all modules, 2356 unique strong imports, zero unresolved
+PASS 6 wireless modules, 792 unique strong imports, zero unresolved
+PASS packaged wireless controls, driver defaults, 57 symbols in packaged NPU and G7615V2 FTTR
+PASS G7615V2_BUILD=2026122903
