@@ -1,6 +1,6 @@
 # G7615V2 构建与来源
 
-本次构建号为 `2026123001`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
+本次构建号为 `2026123002`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
 
 ## 锁定的源代码
 
@@ -15,6 +15,14 @@
 | Mihomo | [v1.19.36 对应源码](https://github.com/MetaCubeX/mihomo/tree/d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0)及[上游 Release](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36) |
 | QuickStart | [v0.18.0 对应源码](https://github.com/istoreos/quickstart/tree/96006d9c3930715ebae56ac8fdb0c1fc97370a6b) |
 | 网页终端 | [ttyd 1.7.7](https://github.com/tsl0922/ttyd/tree/1.7.7) 和[本项目修改](addons/ttyd/) |
+
+## 2026123002 的管理界面
+
+[构建脚本](scripts/prepare-optics.py)先逐个核对 [ZWRT 页面摘要](addons/optics/upstream.sha256)，再应用[页面补丁](addons/optics/views.patch)，写入 PON 和 FTTR 各自的面板、样式与图标。构建时保留 JS 压缩，仅对这两个包关闭旧版 CSS 压缩，保留窄屏布局所需的容器查询。
+
+与 2026123001 比对，SquashFS 只变更 15 个网页资源（包含两份菜单）、构建号和 APK 数据库元数据。配置、升级脚本、NPU 微码、全部内核模块和整个 FIT 均相同。PON 与 FTTR 的服务、注册和光路参数未变。
+
+使用镜像中的页面、实际 LuCI 资源和模拟设备数据，在 Chrome 下按 320 至 1096 像素的六种宽度检查六个页面，另测深色主题、光口关闭、失光和设置保存。用 2026122902、2026122903、2026122904、2026123001 的 ARM64 客户端执行手动和定时升级预检，保留真实验签和 `sysupgrade -T`，模拟闪存并拦截最终写入。本次未在光猫上刷写整包。
 
 ## 2026123001 的两组驱动更新
 

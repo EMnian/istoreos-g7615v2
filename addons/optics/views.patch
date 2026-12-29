@@ -1,0 +1,1229 @@
+--- a/luci-app-zte-pon/Makefile
++++ b/luci-app-zte-pon/Makefile
+@@ -4,6 +4,8 @@
+ LUCI_TITLE:=LuCI Support for ZTE ZX279133 Native PON v3.0
+ LUCI_DEPENDS:=+luci-base +zte-pon-tools
+ LUCI_PKGARCH:=all
++# The bundled csstidy drops @container queries and rewrites CSS variables.
++LUCI_MINIFY_CSS:=0
+ 
+ PKG_NAME:=luci-app-zte-pon
+ PKG_VERSION:=3.0.0
+--- a/luci-app-zte-pon/root/usr/share/luci/menu.d/luci-app-zte-pon.json
++++ b/luci-app-zte-pon/root/usr/share/luci/menu.d/luci-app-zte-pon.json
+@@ -11,7 +11,7 @@
+ 		}
+ 	},
+ 	"admin/network/zte-pon/status": {
+-		"title": "Link & Optical",
++		"title": "接入概览",
+ 		"order": 10,
+ 		"action": {
+ 			"type": "view",
+@@ -19,7 +19,7 @@
+ 		}
+ 	},
+ 	"admin/network/zte-pon/config": {
+-		"title": "Parameters",
++		"title": "接入设置",
+ 		"order": 20,
+ 		"action": {
+ 			"type": "view",
+@@ -27,7 +27,7 @@
+ 		}
+ 	},
+ 	"admin/network/zte-pon/diagnostics": {
+-		"title": "Diagnostics & Backup",
++		"title": "诊断备份",
+ 		"order": 30,
+ 		"action": {
+ 			"type": "view",
+--- a/luci-app-zte-pon/htdocs/luci-static/resources/zte-pon/api.js
++++ b/luci-app-zte-pon/htdocs/luci-static/resources/zte-pon/api.js
+@@ -5,7 +5,7 @@
+ 'require ui';
+ 
+ var CSS_ID = 'zpon-stylesheet-v3-r12';
+-var CSS_HREF = L.resource('zte-pon/zte-pon.css') + '?v=3.0.0-12';
++var CSS_HREF = L.resource('zte-pon/zte-pon.css') + '?v=optics-20261230.1';
+ 
+ var MGR_RPC_METHODS = {
+ 	'status-json': 'status_json',
+@@ -464,6 +464,7 @@
+ }
+ 
+ return baseclass.extend({
++	ddmSpec: ddmSpec,
+ 	ensureCss: ensureCss,
+ 	parseJsonSafe: parseJsonSafe,
+ 	execMgr: execMgr,
+--- a/luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/status.js
++++ b/luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/status.js
+@@ -6,6 +6,7 @@
+ 'require uci';
+ 'require ui';
+ 'require zte-pon.api as api';
++'require zte-pon.panel as panel';
+ 
+ var callNetIfaces = rpc.declare({
+ 	object: 'network.interface',
+@@ -505,12 +506,11 @@
+ 			self.wanIfaces = Array.isArray(pair[1]) ? pair[1] : (self.wanIfaces || []);
+ 			if (wantBind)
+ 				self.bindContext = pair[2] || self.bindContext || api.defaultBindContext();
+-			dom.content(self.rootEl, self.buildDashboard());
++			panel.refresh(self.rootEl, self.buildDashboard());
+ 		});
+ 	},
+ 
+ 	buildHeroCard: function(st) {
+-		var self = this;
+ 		var drv = st.driver || {};
+ 		var fac = st.factory || {};
+ 		var pond = st.pond || null;
+@@ -598,52 +598,6 @@
+ 						reasons.length ? E('div', { 'class': 'zpon-card-sub', 'style': 'margin-top:6px;color:var(--zpon-warn);' },
+ 							reasons.map(function(r) { return E('div', {}, [ r ]); })) : ''
+ 					])
+-				]),
+-				E('div', { 'class': 'zpon-actions' }, [
+-					E('button', {
+-						'type': 'button',
+-						'class': 'zpon-btn zpon-btn-primary',
+-						'click': function() { self.runAction('apply', _('Apply Settings')); }
+-					}, _('Apply')),
+-					E('button', {
+-						'type': 'button',
+-						'class': 'zpon-btn',
+-						'click': function() { self.runAction('register', _('Re-register ONU')); }
+-					}, _('Re-register')),
+-					E('button', {
+-						'type': 'button',
+-						'class': 'zpon-btn',
+-						'click': function() { self.runAction('calibrate', _('BOSA Calibration')); }
+-					}, _('Calibrate BOSA')),
+-					E('button', {
+-						'type': 'button',
+-						'class': 'zpon-btn',
+-						'click': function() {
+-							self.runAction('reinit', _('Re-init PON'),
+-								_('Re-initializing the PON MAC & SerDes will temporarily drop the optical link and PPPoE sessions. Continue?'));
+-						}
+-					}, _('Re-init')),
+-					E('button', {
+-						'type': 'button',
+-						'class': 'zpon-btn zpon-btn-danger',
+-						'click': function() {
+-							self.runAction('stop', _('Stop Laser'),
+-								_('This will shut down the PON daemon and disable the TX optical laser until re-applied. Continue?'));
+-						}
+-					}, _('Stop Laser')),
+-					E('button', {
+-						'type': 'button',
+-						'class': 'zpon-btn',
+-						'click': function(ev) {
+-							self.autoPoll = !self.autoPoll;
+-							ev.currentTarget.textContent = self.autoPoll ? _('Auto: 5s') : _('Auto: Paused');
+-						}
+-					}, this.autoPoll ? _('Auto: 5s') : _('Auto: Paused')),
+-					E('button', {
+-						'type': 'button',
+-						'class': 'zpon-btn',
+-						'click': function() { self.refreshView(); }
+-					}, _('Refresh'))
+ 				])
+ 			]),
+ 			E('div', { 'class': 'zpon-hero-stats' }, [
+@@ -1067,7 +1021,6 @@
+ 		});
+ 
+ 		var flows = (st.datapath && Array.isArray(st.datapath.candidates)) ? st.datapath.candidates : [];
+-		var diagBanners = this.buildFirewallDiagBanners(st, flows);
+ 
+ 		var tableNode = rows.length ? E('div', { 'class': 'zpon-table-wrap' }, [
+ 			E('table', { 'class': 'zpon-table' }, [
+@@ -1111,7 +1064,7 @@
+ 					E('div', { 'class': 'zpon-card-sub' }, _('Hardware NPU WAN offload automatically attaches to any %s.<VID> interface').format(baseName))
+ 				])
+ 			])
+-		].concat(diagBanners, [
++		].concat([
+ 			tableNode,
+ 			E('div', { 'class': 'zpon-hint' },
+ 				_('Tip: In Network → Interfaces, you can bind WAN (PPPoE/DHCP) to %s.<VLAN_ID> with any VLAN ID (1–4094), or swap WAN/LAN freely across Ethernet and PON ports with hardware flow offloading enabled.').format(baseName))
+@@ -1363,7 +1316,6 @@
+ 			])
+ 		]) : E('div', { 'class': 'zpon-empty' }, _('Waiting for OLT OMCI/OAM provisioning to push GEM/VLAN flows...'));
+ 
+-		var diagBanners = this.buildFirewallDiagBanners(st, flows);
+ 
+ 		return E('section', { 'class': 'zpon-card' }, [
+ 			E('div', { 'class': 'zpon-card-header' }, [
+@@ -1373,7 +1325,7 @@
+ 				]),
+ 				oltVlans ? api.pill('info', _('OLT VLANs: %s').format(oltVlans)) : ''
+ 			])
+-		].concat(diagBanners, [
++		].concat([
+ 			bodyNode,
+ 			flows.length ? E('div', { 'class': 'zpon-hint' },
+ 				_('VID Derivation Rule (420 Driver): PASS uses %s.<VID>; PUSH_ANI (e.g. multicast UNI=Untagged, ANI=1) uses %s.<ANI_VID>; TRANSLATE defaults to %s.<ANI_VID> for zero-rewrite hardware offload; dual-side Untagged binds bare %s for WAN.').format(baseDev, baseDev, baseDev, baseDev)
+@@ -3135,14 +3087,7 @@
+ 
+ 	buildDashboard: function() {
+ 		var st = this.statusData || {};
+-		return [
+-			this.buildHeroCard(st),
+-			this.buildOpticalCard(st),
+-			this.buildTelemetryGrid(st),
+-			this.buildFlowsCard(st),
+-			this.buildL2BridgeCard(st),
+-			this.buildNetdevsCard(st)
+-		];
++		return panel.dashboard(this, st, masterSwitchOn(st), uci.get('pon', 'main', 'mode'));
+ 	},
+ 
+ 	render: function(res) {
+@@ -3161,7 +3106,7 @@
+ 		this.rootEl = E('div', { 'class': 'zpon-root' }, this.buildDashboard());
+ 
+ 		poll.add(function() {
+-			if (!self.autoPoll)
++			if (!self.autoPoll || document.body.classList.contains('modal-overlay-active'))
+ 				return Promise.resolve();
+ 			return self.refreshView(false);
+ 		}, 5);
+--- a/luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/config.js
++++ b/luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/config.js
+@@ -5,6 +5,7 @@
+ 'require uci';
+ 'require ui';
+ 'require zte-pon.api as api';
++'require zte-pon.panel as panel';
+ 
+ var callUciCommit = rpc.declare({
+ 	object: 'uci',
+@@ -375,27 +376,26 @@
+ 			modeDesc = _('Select the optical line protocol matching your ISP OLT.');
+ 		}
+ 
+-		var m = new form.Map('pon', _('PON Custom Parameters'),
+-			_('Configure optical mode, OLT credentials, ONU identity spoofing, and OMCI/OAM security options. Saving & Applying updates both the kernel driver and zte-pond live.'));
++		var m = new form.Map('pon');
+ 
+ 		var s = m.section(form.NamedSection, 'main', 'pon');
+ 		s.anonymous = true;
+ 		s.addremove = false;
+ 
+-		s.tab('general', _('Link & Hardware'));
+-		s.tab('auth', _('OLT Authentication'));
+-		s.tab('identity', _('ONU Identity'));
+-		s.tab('advanced', _('Security & Channel'));
++		s.tab('general', '常用设置');
++		s.tab('hardware', '光模块');
++		s.tab('identity', '设备标识');
++		s.tab('advanced', '高级设置');
+ 
+ 		var o;
+ 
+ 		/* Tab 1: Link & Hardware */
+-		o = s.taboption('general', form.Flag, 'enabled', _('PON Optical Master Switch'),
+-			_('Default on. When disabled, the optical TX laser stays off across reboots and zte-pond is not started. Toggle and click Save & Apply to apply changes.'));
++		o = s.taboption('general', form.Flag, 'enabled', '启用上行光口',
++			'关闭后将停止上行发光。更改开关后需保存并应用。');
+ 		o.default = '1';
+ 		o.rmempty = false;
+ 
+-		o = s.taboption('general', form.ListValue, 'mode', _('PON Operating Mode'), modeDesc);
++		o = s.taboption('general', form.ListValue, 'mode', '接入模式', modeDesc);
+ 		for (var mi = 0; mi < supportedModes.length; mi++) {
+ 			var mKey = supportedModes[mi];
+ 			o.value(mKey, ponModeChoiceLabel(mKey));
+@@ -416,51 +416,51 @@
+ 		o.forcewrite = true;
+ 		o.rmempty = false;
+ 
+-		o = s.taboption('general', form.Value, 'device', _('PON Network Interface'),
++		o = s.taboption('hardware', form.Value, 'device', _('PON Network Interface'),
+ 			_('Leave blank to auto-detect from Device Tree / sysfs (%s).').format(ponName));
+ 		o.placeholder = ponName;
+ 		o.validate = validIfname;
+ 		o.rmempty = true;
+ 
+-		o = s.taboption('general', form.Flag, 'auto_calibrate', _('Auto-Apply BOSA Calibration'),
++		o = s.taboption('hardware', form.Flag, 'auto_calibrate', _('Auto-Apply BOSA Calibration'),
+ 			_('Automatically program factory GN28L96/GN28L97 optical lookup tables over I2C on startup.'));
+ 		o.default = '1';
+ 		o.rmempty = false;
+ 
+-		o = s.taboption('general', form.Value, 'i2c_bus', _('Optical I2C Bus Override'),
++		o = s.taboption('hardware', form.Value, 'i2c_bus', _('Optical I2C Bus Override'),
+ 			_('Optional I2C bus number (e.g. 0 or 1). Leave blank to auto-detect the DT i2c-pon bus.'));
+ 		o.datatype = 'uinteger';
+ 		o.placeholder = _('Auto-detect');
+ 		o.rmempty = true;
+ 
+-		o = s.taboption('general', form.Value, 'ddm_rx_offset', _('RX Optical Power Offset (dB)'),
++		o = s.taboption('hardware', form.Value, 'ddm_rx_offset', _('RX Optical Power Offset (dB)'),
+ 			_('Optional DDM display/OMCI compensation offset (-20 to +20 dB) to align raw SFF-8472 A2h readings with OEM or an optical power meter.'));
+ 		o.placeholder = '0';
+ 		o.default = '0';
+ 		o.validate = validDdmOffset;
+ 		o.rmempty = true;
+ 
+-		o = s.taboption('general', form.Value, 'ddm_tx_offset', _('TX Optical Power Offset (dB)'),
++		o = s.taboption('hardware', form.Value, 'ddm_tx_offset', _('TX Optical Power Offset (dB)'),
+ 			_('Optional DDM display/OMCI compensation offset (-20 to +20 dB) to align raw SFF-8472 A2h readings with OEM or an optical power meter.'));
+ 		o.placeholder = '0';
+ 		o.default = '0';
+ 		o.validate = validDdmOffset;
+ 		o.rmempty = true;
+ 
+-		o = s.taboption('general', form.Value, 'ge_ports', _('Reported UNI GE Ports'),
++		o = s.taboption('hardware', form.Value, 'ge_ports', _('Reported UNI GE Ports'),
+ 			_('Number of PPTP Ethernet UNI ports advertised to the OLT over OMCI (1–8).'));
+ 		o.datatype = 'range(1,8)';
+ 		o.placeholder = '4';
+ 		o.rmempty = true;
+ 
+ 		/* Tab 2: OLT Authentication */
+-		o = s.taboption('auth', form.Value, 'serial_number', _('PON Serial Number (SN)'),
++		o = s.taboption('general', form.Value, 'serial_number', '序列号（SN）',
+ 			_('12-character ASCII+Hex (e.g. STAR147BB740) or 16-digit Hex. Blank uses factory SN.'));
+ 		o.placeholder = fac.sn || 'STAR147BB740';
+ 		o.validate = validSn;
+ 		o.rmempty = true;
+ 
+-		o = s.taboption('auth', form.Value, 'macaddr', _('PON MAC Address'),
++		o = s.taboption('identity', form.Value, 'macaddr', _('PON MAC Address'),
+ 			_('Custom ONU MAC address for ISP OLT / EPON / IPoE MAC authentication (e.g. AA:BB:CC:DD:EE:FF). Stored in /etc/config/network (device %s); blank uses factory MAC.').format(ponName));
+ 		o.placeholder = fac.mac || 'AA:BB:CC:DD:EE:FF';
+ 		o.validate = validMac;
+@@ -525,24 +525,24 @@
+ 			uci.unset('pon', section_id, 'pon_mac');
+ 		};
+ 
+-		o = s.taboption('auth', form.Value, 'loid', _('LOID (Logical ONU ID)'),
++		o = s.taboption('general', form.Value, 'loid', 'LOID',
+ 			_('ISP Logical ONU Identifier for OMCI ME 256 / CTC OAM authentication (max 24 chars).'));
+ 		o.datatype = 'maxlength(24)';
+ 		o.rmempty = true;
+ 
+-		o = s.taboption('auth', form.Value, 'loid_password', _('LOID Password'),
++		o = s.taboption('general', form.Value, 'loid_password', _('LOID Password'),
+ 			_('Optional LOID password paired with the LOID above (max 12 chars).'));
+ 		o.password = true;
+ 		o.datatype = 'maxlength(12)';
+ 		o.rmempty = true;
+ 
+-		o = s.taboption('auth', form.Value, 'registration_id', _('Registration ID / PLOAM Password'),
++		o = s.taboption('general', form.Value, 'registration_id', '注册 ID / PLOAM 密码',
+ 			_('XG-PON/XGS-PON Registration ID (up to 36 ASCII or 72 hex chars) or GPON 10-byte PLOAM password.'));
+ 		o.password = true;
+ 		o.validate = validRegId;
+ 		o.rmempty = true;
+ 
+-		o = s.taboption('auth', form.Value, 'operator_id', _('Operator ID (OMCI ME 256)'),
++		o = s.taboption('identity', form.Value, 'operator_id', _('Operator ID (OMCI ME 256)'),
+ 			_('4-character operator code reported in OMCI ONU-2G / CTC attributes (e.g. CTC, CMCC, CUCC).'));
+ 		o.datatype = 'maxlength(4)';
+ 		o.placeholder = 'CTC';
+@@ -720,13 +720,7 @@
+ 		]) : null;
+ 
+ 		return m.render().then(function(mapNode) {
+-			return E('div', { 'class': 'zpon-root' }, [
+-				self.buildFactoryStrip(self.statusData),
+-				E('div', { 'class': 'zpon-card' }, [
+-					self.modeWarnBanner || '',
+-					mapNode
+-				])
+-			]);
++			return E('div', { 'class': 'zpon-root' }, panel.config(self, mapNode));
+ 		});
+ 	},
+ 
+--- a/luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/diagnostics.js
++++ b/luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/diagnostics.js
+@@ -1,6 +1,7 @@
+ 'use strict';
+ 'require view';
+ 'require zte-pon.api as api';
++'require zte-pon.panel as panel';
+ 
+ function parseEvents(raw) {
+ 	var parsed = api.parseJsonSafe(raw, null);
+@@ -440,6 +441,8 @@
+ 							self.eventsData = parseEvents(raw);
+ 							self.eventsWrap.innerHTML = '';
+ 							self.eventsWrap.appendChild(self.renderEventsTable());
++							var count = self.eventsWrap.closest('details').querySelector('.op-summary-meta');
++							if (count) count.textContent = self.eventsData.length + ' 条';
+ 						}).catch(function(err) {
+ 							api.notify('error', _('Failed to load events: %s').format(err && err.message ? err.message : String(err)));
+ 						}).then(function() {
+@@ -558,13 +561,9 @@
+ 			this.regsPre
+ 		]);
+ 
+-		return E('div', { 'class': 'zpon-root' }, [
+-			peersCard,
+-			omciCard,
+-			eventsCard,
+-			backupCard,
+-			regsCard
+-		]);
++		return E('div', { 'class': 'zpon-root' }, panel.diagnostics(this, {
++			events: eventsCard, backup: backupCard, peers: peersCard, omci: omciCard, regs: regsCard
++		}));
+ 	},
+ 
+ 	handleSave: null,
+--- a/luci-app-zte-fttr/Makefile
++++ b/luci-app-zte-fttr/Makefile
+@@ -4,6 +4,8 @@
+ LUCI_TITLE:=LuCI 25.12 Support for ZTE ZX279201 FTTR Downlink & Optical Topology
+ LUCI_DEPENDS:=@TARGET_zte +luci-base +rpcd-mod-ucode +zte-fttrd
+ LUCI_PKGARCH:=all
++# The bundled csstidy drops @container queries and rewrites CSS variables.
++LUCI_MINIFY_CSS:=0
+ 
+ PKG_NAME:=luci-app-zte-fttr
+ PKG_VERSION:=1.0.0
+--- a/luci-app-zte-fttr/root/usr/share/luci/menu.d/luci-app-zte-fttr.json
++++ b/luci-app-zte-fttr/root/usr/share/luci/menu.d/luci-app-zte-fttr.json
+@@ -11,7 +11,7 @@
+ 		}
+ 	},
+ 	"admin/network/zte-fttr/overview": {
+-		"title": "概览与光纤拓扑",
++		"title": "组网概览",
+ 		"order": 10,
+ 		"action": {
+ 			"type": "view",
+@@ -19,7 +19,7 @@
+ 		}
+ 	},
+ 	"admin/network/zte-fttr/provision": {
+-		"title": "从光猫准入与业务",
++		"title": "组网设置",
+ 		"order": 20,
+ 		"action": {
+ 			"type": "view",
+@@ -27,7 +27,7 @@
+ 		}
+ 	},
+ 	"admin/network/zte-fttr/optical": {
+-		"title": "光路遥测与诊断",
++		"title": "光路诊断",
+ 		"order": 30,
+ 		"action": {
+ 			"type": "view",
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/api.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/api.js
+@@ -177,7 +177,7 @@
+ 	var link = document.createElement('link');
+ 	link.id = CSS_ID;
+ 	link.rel = 'stylesheet';
+-	link.href = L.resource('zte-fttr/zte-fttr.css') + '?v=1.0.1';
++	link.href = L.resource('zte-fttr/zte-fttr.css') + '?v=optics-20261230.1';
+ 	document.head.appendChild(link);
+ }
+ 
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
+@@ -4,6 +4,7 @@
+ 'require poll';
+ 'require ui';
+ 'require zte-fttr.api as api';
++'require zte-fttr.panel as panel';
+ 
+ return view.extend({
+ 	busy: false,
+@@ -12,7 +13,7 @@
+ 
+ 	load: function() {
+ 		api.ensureCss();
+-		return api.getDashboard();
++		return api.getDashboard().catch(function() { return {}; });
+ 	},
+ 
+ 	openOnuModal: function(onu, container) {
+@@ -20,18 +21,18 @@
+ 		var aliasInput = E('input', {
+ 			'class': 'zfttr-input',
+ 			'type': 'text',
+-			'value': onu.alias || onu.sn
++			'id': 'op-alias', 'value': onu.alias || ''
+ 		});
+ 		var wlCheck = E('input', {
+-			'type': 'checkbox',
++			'id': 'op-whitelist', 'type': 'checkbox',
+ 			'checked': onu.whitelisted ? 'checked' : null
+ 		});
+ 
+ 		var uniRows = (onu.unis || []).map(function(u) {
+ 			return E('tr', {}, [
+-				E('td', {}, 'UNI ' + u.port),
++				E('td', {}, [ 'UNI ' + u.port ]),
+ 				E('td', {}, u.link ? api.pill('ok', u.speed_mbps + ' Mbps') : api.pill('muted', '未连接')),
+-				E('td', {}, u.vlan_id > 0 ? ('VLAN ' + u.vlan_id) : '透明桥接 (Untagged)')
++				E('td', {}, [ u.vlan_id > 0 ? ('VLAN ' + u.vlan_id) : '透明桥接' ])
+ 			]);
+ 		});
+ 
+@@ -39,17 +40,21 @@
+ 		var webUrl = api.onuWebUrl(onu);
+ 
+ 		/* ui.showModal() renders a string title as HTML; an array becomes text. */
+-		ui.showModal([ '从光猫节点详情 — ' + (onu.display_name || onu.alias || onu.sn) ], [
++		ui.showModal([ '从光猫 · ' + (onu.display_name || onu.alias || onu.sn) ], [
+ 			E('div', { 'class': 'zfttr-modal' }, [
+ 				errEl,
+ 				E('div', { 'class': 'zfttr-form' }, [
++					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '设备状态'), E('span', {}, [
++						panel.nodeState(onu)[0], panel.validID(onu) ? ' · ONU ' + onu.onu_id : '',
++						panel.distance(onu) ? ' · ' + panel.distance(onu) : '', onu.state ? ' · ' + onu.state : ''
++					]) ]),
+ 					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '设备 SN'), E('strong', {}, [ onu.sn ]) ]),
+ 					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '终端型号 / GEM'), E('span', {}, [ (onu.model || '-') + ' (GEM: ' + (onu.data_gem || '-') + ')' ]) ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '双端光功率'), E('span', {}, [ '从光猫收光: ' + api.fmtDbm(onu.onu_rx_dbm) + ' / 主光猫突发收光: ' + api.fmtDbm(onu.olt_rx_dbm), api.opticalFixMark(onu) ]) ]),
+-					(onu.online && webUrl) ? E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '管理页面'),
++					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '双端光功率'), E('span', {}, [ '从光猫收光: ' + api.fmtDbm(onu.online ? onu.onu_rx_dbm : null) + ' / 主光猫突发收光: ' + api.fmtDbm(onu.online ? onu.olt_rx_dbm : null), api.opticalFixMark(onu) ]) ]),
++					(onu.online && !onu.blocked && webUrl) ? E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '管理页面'),
+ 						E('a', { 'href': webUrl, 'target': '_blank', 'rel': 'noopener noreferrer', 'style': 'font-family:var(--zfttr-mono);' }, [ webUrl ]) ]) : '',
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '房间/位置别名'), aliasInput ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '加入准入白名单'), wlCheck ])
++					E('div', { 'class': 'zfttr-row' }, [ E('label', { 'for': 'op-alias' }, '房间名称'), aliasInput ]),
++					E('div', { 'class': 'zfttr-row' }, [ E('label', { 'for': 'op-whitelist' }, '加入白名单'), wlCheck ])
+ 				]),
+ 				uniRows.length ? E('div', { 'class': 'zfttr-table-wrap', 'style': 'margin-top:12px;' }, [
+ 					E('table', { 'class': 'zfttr-table' }, [
+@@ -59,7 +64,7 @@
+ 				]) : '',
+ 				E('div', { 'class': 'zfttr-actions button-row', 'style': 'margin-top:16px;justify-content:flex-end;' }, [
+ 					E('button', { 'type': 'button', 'class': 'btn zfttr-btn', 'click': ui.hideModal }, '取消'),
+-					onu.onu_id >= 0 ? E('button', {
++					onu.online && panel.validID(onu) ? E('button', {
+ 						'type': 'button',
+ 						'class': 'btn zfttr-btn zfttr-btn-danger',
+ 						'click': function() {
+@@ -88,6 +93,7 @@
+ 						'type': 'button',
+ 						'class': 'btn zfttr-btn zfttr-btn-primary',
+ 						'click': function() {
++							if (self.busy) return;
+ 							errEl.style.display = 'none';
+ 							self.busy = true;
+ 							api.saveOnu({
+@@ -96,8 +102,8 @@
+ 								whitelisted: wlCheck.checked
+ 							}).then(function(res) {
+ 								self.busy = false;
+-								if (res && res.ok === false) {
+-									errEl.textContent = res.error || '保存失败';
++								if (!res || !res.ok) {
++									errEl.textContent = res && res.error || '保存失败';
+ 									errEl.style.display = '';
+ 									return;
+ 								}
+@@ -115,177 +121,10 @@
+ 		], 'cbi-modal');
+ 	},
+ 
+-	renderBody: function(data, container) {
+-		var self = this;
+-		if (!data || !data.supported) {
+-			return E('div', { 'class': 'zfttr-card' }, [
+-				E('h3', { 'class': 'zfttr-title' }, '当前机型未检测到 FTTR 下行伴随光模块'),
+-				E('p', { 'class': 'zfttr-sub' }, '本功能需要搭载 ZX279201 伴随 mini-OLT 与 UX3326/UX3326S 下行 BOSA 的 FTTR 主网关硬件（如 ZTE ZXHN G7615AV5、G100P-17N3）。')
+-			]);
+-		}
+-
+-		var cfg = data.config || {};
+-		var fttrEnabled = cfg.enabled === true;
+-		var olt = data.olt || {};
+-		var up = data.upstream_pon || {};
+-		var dp = data.datapath || {};
+-		var upPath = api.upstreamPath(data);
+-		var onus = data.onus || [];
+-
+-		var rows = onus.map(function(o) {
+-			var tone = o.blocked ? 'err' : (o.online ? 'ok' : 'muted');
+-			var webUrl = api.onuWebUrl(o);
+-			return E('tr', {}, [
+-				E('td', {}, o.onu_id >= 0 ? ('#' + o.onu_id) : '-'),
+-				E('td', {}, E('strong', {}, [ o.display_name || o.alias || o.sn ])),
+-				E('td', { 'style': 'font-family:var(--zfttr-mono);' }, [ o.sn || '' ]),
+-				E('td', {}, [ o.model || '-' ]),
+-				E('td', {}, api.pill(tone, (!o.blocked && o.state === 'OFFLINE') ? api.offlineText(o.offline_reason) : o.state)),
+-				E('td', {}, o.online ? (o.distance_m.toFixed(1) + ' m') : '-'),
+-				E('td', {}, [ E('span', {}, api.fmtDbm(o.onu_rx_dbm)), api.opticalFixMark(o) ]),
+-				E('td', {}, api.fmtDbm(o.olt_rx_dbm)),
+-				E('td', {}, [
+-					E('button', {
+-						'type': 'button',
+-						'class': 'zfttr-btn',
+-						'click': function() {
+-							self.selectedSn = o.sn;
+-							self.openOnuModal(o, container);
+-						}
+-					}, '详情/编辑'),
+-					(o.online && webUrl) ? E('a', {
+-						'class': 'zfttr-btn',
+-						'style': 'margin-left:6px;',
+-						'href': webUrl,
+-						'target': '_blank',
+-						'rel': 'noopener noreferrer',
+-						'title': webUrl
+-					}, [ '管理页面' ]) : ''
+-				])
+-			]);
+-		});
+-
+-		return E('div', { 'class': 'zfttr-root' }, [
+-			!fttrEnabled ? E('div', { 'class': 'zfttr-card', 'style': 'border-left:4px solid #64748b;' }, [
+-				E('h3', { 'class': 'zfttr-title' }, 'FTTR 下行光口默认已关闭（低功耗待机）'),
+-				E('div', { 'class': 'zfttr-sub' }, 'ZX279201 下行 GPON OLT SerDes 与下行 BOSA 激光器已关断，fttr0 处于无载波隔离态，完全不影响 2.5G 网口 (lan1) 正常工作。如需启用，请前往「配置与准入」勾选“启用 FTTR 下行服务”并保存。')
+-			]) : '',
+-			E('div', { 'class': 'zfttr-card' }, [
+-				E('div', { 'class': 'zfttr-head' }, [
+-					E('div', {}, [
+-						E('h3', { 'class': 'zfttr-title' }, '上联 ' + (up.mode || 'GPON').toUpperCase() + ' + 下行 FTTR 全光组网总览'),
+-						E('div', { 'class': 'zfttr-sub' }, '点击下方拓扑图中的任意从光猫节点可查看 UNI 网口状态并编辑房间名称')
+-					]),
+-					E('div', { 'class': 'zfttr-actions' }, [
+-						E('button', {
+-							'type': 'button',
+-							'class': 'zfttr-btn',
+-							'disabled': !fttrEnabled ? 'disabled' : null,
+-							'click': function() {
+-								if (!fttrEnabled)
+-									return;
+-								api.oltAction({ cmd: 'rescan', onu_id: -1 }).then(function() { self.refresh(container); });
+-							}
+-						}, '立即扫描从光猫'),
+-						E('button', {
+-							'type': 'button',
+-							'class': 'zfttr-btn ' + (olt.laser_on ? 'zfttr-btn-danger' : 'zfttr-btn-primary'),
+-							'disabled': !fttrEnabled ? 'disabled' : null,
+-							'click': function() {
+-								if (!fttrEnabled)
+-									return;
+-								var doLaser = function() {
+-									var cmd = olt.laser_on ? 'laser_off' : 'laser_on';
+-									self.busy = true;
+-									return api.oltAction({ cmd: cmd, onu_id: -1 }).then(function(res) {
+-										self.busy = false;
+-										self.refresh(container);
+-										return res;
+-									}).catch(function(err) {
+-										self.busy = false;
+-										throw err;
+-									});
+-								};
+-								if (olt.laser_on) {
+-									api.confirmModal('关闭下行激光器', '确认关闭下行 1490nm 激光器？所有下挂 FTTR 从光猫将立即断纤下线。', '确认关闭', doLaser);
+-									return;
+-								}
+-								doLaser();
+-							}
+-						}, !fttrEnabled ? 'FTTR 服务未启用' : (olt.laser_on ? '关闭下行激光器' : '开启下行激光器'))
+-					])
+-				]),
+-				E('div', { 'class': 'zfttr-stats' }, [
+-					E('div', { 'class': 'zfttr-stat' }, [
+-						E('div', { 'class': 'zfttr-stat-k' }, '上联 PON 状态' + (up.chip ? (' (' + up.chip + ')') : '')),
+-						E('div', { 'class': 'zfttr-stat-v' }, (up.mode || 'GPON').toUpperCase() + ' · ' + (up.online ? '在线 (O5)' : '未就绪'))
+-					]),
+-					E('div', { 'class': 'zfttr-stat' }, [
+-						E('div', { 'class': 'zfttr-stat-k' }, '下行 1490nm 激光器'),
+-						E('div', { 'class': 'zfttr-stat-v' }, olt.laser_on ? ('发光中 (' + api.fmtDbm(olt.tx_dbm) + ')') : '已关断')
+-					]),
+-					E('div', { 'class': 'zfttr-stat' }, [
+-						E('div', { 'class': 'zfttr-stat-k' }, '在线 FTTR 从光猫'),
+-						E('div', { 'class': 'zfttr-stat-v' }, String(olt.online_count || 0) + ' / ' + String(onus.length) + ' 台')
+-					]),
+-					E('div', { 'class': 'zfttr-stat' }, [
+-						E('div', { 'class': 'zfttr-stat-k' }, 'fttr0 (UNI 56) 累计流量'),
+-						E('div', { 'class': 'zfttr-stat-v' }, '↓' + api.fmtBytes(dp.tx_bytes) + ' ↑' + api.fmtBytes(dp.rx_bytes))
+-					]),
+-					E('div', { 'class': 'zfttr-stat' }, [
+-						E('div', { 'class': 'zfttr-stat-k' }, '从光猫上行路径'),
+-						E('div', { 'class': 'zfttr-stat-v' }, api.pill(upPath.tone, upPath.text))
+-					])
+-				])
+-			]),
+-			E('div', { 'class': 'zfttr-card' }, [
+-				E('div', { 'class': 'zfttr-head' }, [
+-					E('h3', { 'class': 'zfttr-title' }, '端到端光纤分光节点拓扑图（' + (up.mode || 'GPON').toUpperCase() + ' 上行 + FTTR 下行）'),
+-					dp.in_br_lan ? api.pill('ok', 'fttr0 已桥接 br-lan · 0-CPU ZFP + SDT 0x0c 硬件加速') : api.pill('warn', 'fttr0 未加入 br-lan')
+-				]),
+-				E('div', { 'class': 'zfttr-topo-wrap' }, [
+-					api.renderTopologySvg(data, self.selectedSn, function(onu) {
+-						self.selectedSn = onu.sn;
+-						self.openOnuModal(onu, container);
+-					})
+-				])
+-			]),
+-			E('div', { 'class': 'zfttr-card' }, [
+-				E('div', { 'class': 'zfttr-head' }, [ E('h3', { 'class': 'zfttr-title' }, '下挂 FTTR 从光猫列表') ]),
+-				E('div', { 'class': 'zfttr-table-wrap' }, [
+-					E('table', { 'class': 'zfttr-table' }, [
+-						E('thead', {}, E('tr', {}, [
+-							E('th', {}, 'ID'), E('th', {}, '房间别名'), E('th', {}, '序列号 (SN)'),
+-							E('th', {}, '设备型号'), E('th', {}, 'PLOAM/OMCI 状态'), E('th', {}, '光纤测距'),
+-							E('th', {}, '从光猫收光'), E('th', {}, 'OLT 突发收光'), E('th', {}, '操作')
+-						])),
+-						E('tbody', {}, rows.length ? rows : [
+-							E('tr', {}, E('td', { 'colspan': 9, 'style': 'text-align:center;color:var(--zfttr-muted);padding:18px;' }, '暂未发现下挂 FTTR 从光猫'))
+-						])
+-					])
+-				])
+-			])
+-		]);
+-	},
+-
+-	refresh: function(container) {
+-		if (this.busy)
+-			return Promise.resolve();
+-		var seq = ++this.refreshSeq;
+-		var self = this;
+-		return api.getDashboard().then(function(data) {
+-			if (seq !== self.refreshSeq || self.busy)
+-				return;
+-			dom.content(container, self.renderBody(data, container));
+-		});
+-	},
+-
+ 	render: function(data) {
+-		var container = E('div');
+-		var self = this;
+-		dom.content(container, this.renderBody(data, container));
+-		poll.add(function() { return self.refresh(container); }, 5);
+-		return container;
++		return panel.boot(this, data, function(d, root) {
++			return panel.overview(this, d, root);
++		}, poll);
+ 	},
+ 
+ 	handleSaveApply: null,
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/provision.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/provision.js
+@@ -3,11 +3,12 @@
+ 'require dom';
+ 'require ui';
+ 'require zte-fttr.api as api';
++'require zte-fttr.panel as panel';
+ 
+ return view.extend({
+ 	load: function() {
+ 		api.ensureCss();
+-		return this.loadAll();
++		return this.loadAll().catch(function() { return [{}, null]; });
+ 	},
+ 
+ 	/* Leases are optional: an older backend must not break the page */
+@@ -20,9 +21,11 @@
+ 
+ 	reloadView: function(container) {
+ 		var self = this;
++		var seq = this.optRequest = (this.optRequest || 0) + 1;
+ 		return this.loadAll().then(function(r) {
+-			dom.content(container, self.renderBody(r[0], container, r[1]));
+-		});
++			if (seq !== self.optRequest) return;
++			panel.refreshSettings(container, self.renderBody(r[0], container, r[1]));
++		}).catch(panel.msg);
+ 	},
+ 
+ 	renderBody: function(data, container, mgmtData) {
+@@ -35,20 +38,19 @@
+ 		var brInput = E('input', { 'type': 'checkbox', 'checked': cfg.auto_bridge !== false ? 'checked' : null });
+ 		var hpInput = E('input', { 'type': 'checkbox', 'checked': cfg.hairpin !== false ? 'checked' : null });
+ 		var upInput = E('input', { 'type': 'checkbox', 'checked': cfg.hw_upstream !== false ? 'checked' : null });
+-		var upPath = api.upstreamPath(data);
+ 		var ofInput = E('input', { 'type': 'checkbox', 'checked': cfg.onu_optical_fix !== false ? 'checked' : null });
+ 		var authSel = E('select', { 'class': 'zfttr-select' }, [
+-			E('option', { 'value': 'auto', 'selected': cfg.auth_mode !== 'whitelist' ? 'selected' : null }, '自动准入（即插即用自动测距上线）'),
+-			E('option', { 'value': 'whitelist', 'selected': cfg.auth_mode === 'whitelist' ? 'selected' : null }, '严格 SN 白名单准入')
++			E('option', { 'value': 'auto', 'selected': cfg.auth_mode !== 'whitelist' ? 'selected' : null }, '自动接入'),
++			E('option', { 'value': 'whitelist', 'selected': cfg.auth_mode === 'whitelist' ? 'selected' : null }, '仅限白名单')
+ 		]);
+ 		/* 0 = 原厂默认值，必须原样保留（不能用 || 兜底） */
+ 		var mbpsVal = function(v) { return (v === null || v === undefined || v === '') ? '0' : String(v); };
+ 		var mbpsOut = function(el) { var v = String(el.value).trim(); return v === '' ? 0 : Number(v); };
+ 		var dbaMode = (cfg.dba_mode === 'hw' || cfg.dba_mode === 'auto') ? cfg.dba_mode : 'static';
+ 		var dbaSel = E('select', { 'class': 'zfttr-select' }, [
+-			E('option', { 'value': 'static', 'selected': dbaMode === 'static' ? 'selected' : null }, '静态平分（默认：每帧固定平分给各从光猫）'),
+-			E('option', { 'value': 'auto', 'selected': dbaMode === 'auto' ? 'selected' : null }, '自动（2x 机型用硬件 DBA；原生 1.244G 接收用静态平分）'),
+-			E('option', { 'value': 'hw', 'selected': dbaMode === 'hw' ? 'selected' : null }, '硬件 DBA（原厂方式，按从光猫上报的需求分配）')
++			E('option', { 'value': 'static', 'selected': dbaMode === 'static' ? 'selected' : null }, '静态平分'),
++			E('option', { 'value': 'auto', 'selected': dbaMode === 'auto' ? 'selected' : null }, '自动'),
++			E('option', { 'value': 'hw', 'selected': dbaMode === 'hw' ? 'selected' : null }, '硬件 DBA')
+ 		]);
+ 		var gMbps = E('input', { 'class': 'zfttr-input', 'type': 'number', 'min': '0', 'max': '2488', 'value': mbpsVal(cfg.guaranteed_mbps), 'placeholder': '0 = 原厂默认' });
+ 		var mMbps = E('input', { 'class': 'zfttr-input', 'type': 'number', 'min': '0', 'max': '2488', 'value': mbpsVal(cfg.max_mbps), 'placeholder': '0 = 原厂默认' });
+@@ -79,23 +81,23 @@
+ 		var loidMode = cfg.loid_auth || 'legacy';
+ 		var mkOpts = function(list, cur) {
+ 			return list.map(function(o) {
+-				return E('option', { 'value': o[0], 'selected': cur === o[0] ? 'selected' : null }, o[1]);
++				return E('option', { 'value': o[0], 'selected': cur === o[0] ? 'selected' : null }, [ o[1] ]);
+ 			});
+ 		};
+ 		/* An unknown value in uci must not show, and be saved, as "off" */
+ 		var laSel = E('select', { 'class': 'zfttr-select' }, mkOpts((loidMode === 'invalid' ?
+ 			[ ['invalid', '（当前设置无效，请重新选择）'] ] : []).concat([
+-			['legacy', '关闭（只按 SN 准入，默认）'],
++			['legacy', '关闭'],
+ 			['loid', '校验 LOID'],
+ 			['loid_pw', '校验 LOID 和密码'],
+-			['accept_any', '不比对 LOID，读到即放行']
++			['accept_any', '只读取，不校验']
+ 		]), loidMode));
+ 		var lpSel = E('select', { 'class': 'zfttr-select' }, mkOpts([
+-			['ct_fttr', '电信 FTTR 预设（LOID subGateway，密码 0000000000）'],
++			['ct_fttr', '电信 FTTR 预设'],
+ 			['custom', '自定义 LOID 与密码']
+ 		], cfg.loid_profile || 'ct_fttr'));
+ 		var lmSel = E('select', { 'class': 'zfttr-select' }, mkOpts([
+-			['auto', '自动（先 CTC ME 65530，再 ITU ONU-G）'],
++			['auto', '自动'],
+ 			['ctc_65530', '只用 CTC ME 65530'],
+ 			['itu_256', '只用 ITU ONU-G (ME 256)']
+ 		], cfg.loid_me || 'auto'));
+@@ -106,9 +108,6 @@
+ 		var ldInput = E('input', { 'type': 'checkbox', 'checked': cfg.loid_dup_check ? 'checked' : null });
+ 		var lrIn = E('input', { 'class': 'zfttr-input', 'type': 'number', 'min': '5', 'max': '600', 'value': String(cfg.loid_retry_sec || 30) });
+ 
+-		var mkCheck = function(input, text) {
+-			return E('label', { 'style': 'display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--zfttr-muted);' }, [ input, ' ' + text ]);
+-		};
+ 		var authText = function(o) {
+ 			var why = { 1: '认证成功', 2: 'LOID 不符', 3: '密码错误', 4: 'LOID 重复' };
+ 			var st = o.auth_state || 'open';
+@@ -126,8 +125,7 @@
+ 		};
+ 
+ 		/* 管理 VLAN（zte_fttr.mgmt） */
+-		var mg = data.mgmt || {};
+-		var mgPresent = mg.present === true;
++		var mg = (data && data.mgmt) || {};
+ 		var mgEn = E('input', { 'type': 'checkbox', 'checked': mg.enabled === true ? 'checked' : null });
+ 		var mgVid = E('input', { 'class': 'zfttr-input', 'type': 'number', 'min': '2', 'max': '4094', 'value': String(mg.vid || 4000) });
+ 		var mgIp = E('input', { 'class': 'zfttr-input', 'maxlength': '15', 'value': mg.ipaddr || '172.31.254.1', 'placeholder': '例如 172.31.254.1' });
+@@ -236,7 +234,7 @@
+ 		});
+ 
+ 		var newSn = E('input', { 'class': 'zfttr-input', 'placeholder': '例如 ZTEG1A2B3C4D' });
+-		var newAlias = E('input', { 'class': 'zfttr-input', 'placeholder': '例如 主卧从光猫' });
++		var newAlias = E('input', { 'class': 'zfttr-input', 'placeholder': '例如 主卧' });
+ 
+ 		var wlRows = onus.map(function(o) {
+ 			return E('tr', {}, [
+@@ -244,7 +242,7 @@
+ 				E('td', {}, [ o.display_name || o.alias || '-' ]),
+ 				E('td', {}, o.whitelisted ? api.pill('ok', '已授权') : api.pill('warn', '未授权')),
+ 				E('td', {}, authText(o)),
+-				E('td', {}, [ (o.online && o.onu_id >= 0 && loidMode !== 'legacy') ? E('button', {
++				E('td', {}, [ (o.online && panel.validID(o) && loidMode !== 'legacy') ? E('button', {
+ 					'type': 'button',
+ 					'class': 'zfttr-btn',
+ 					'style': 'margin-right:6px;',
+@@ -254,11 +252,11 @@
+ 						api.oltAction({ cmd: 'reauth', onu_id: o.onu_id }).then(function(res) {
+ 							if (btn) btn.disabled = false;
+ 							if (res && res.ok === false)
+-								ui.addTimeLimitedNotification(null, E('p', {}, res.error || '重新认证失败'), 4500, 'danger');
++								ui.addTimeLimitedNotification(null, E('p', {}, [ res.error || '重新认证失败' ]), 4500, 'danger');
+ 							else
+ 								ui.addTimeLimitedNotification(null, E('p', {}, '已重新发起 LOID 认证'), 3000, 'notice');
+ 							self.reloadView(container);
+-						});
++						}).catch(function(err) { btn.disabled = false; panel.msg(err); });
+ 					}
+ 				}, '重新认证') : '', E('button', {
+ 					'type': 'button',
+@@ -278,242 +276,23 @@
+ 			]);
+ 		});
+ 
+-		return E('div', { 'class': 'zfttr-root' }, [
+-			E('div', { 'class': 'zfttr-card' }, [
+-				E('div', { 'class': 'zfttr-head' }, [
+-					E('div', {}, [
+-						E('h3', { 'class': 'zfttr-title' }, 'FTTR 下行全局业务与上联 GPON 协同配置'),
+-						E('div', { 'class': 'zfttr-sub' }, '配置下行 OLT 准入策略、TDBA 动态带宽分配、从光猫间二层互访与单线复用 IPTV VLAN 下发')
+-					])
+-				]),
+-				E('div', { 'class': 'zfttr-form' }, [
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '启用 FTTR 下行光口'), enInput ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '自动桥接 fttr0 至 br-lan'), brInput ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '允许不同从光猫间二层互访'), hpInput ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '从光猫上行硬件转发（NPU 直转，不经 CPU；默认开启）'), upInput ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '从光猫上行当前路径'), api.pill(upPath.tone, upPath.text) ]),
+-					E('div', { 'class': 'zfttr-row' }, [
+-						E('label', {}, '自动纠正第三方光猫光功率'),
+-						E('label', { 'style': 'display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--zfttr-muted);' }, [
+-							ofInput,
+-							' 部分第三方光猫（YHTC）上报的收发光功率偏高 30 dB，检测到读数异常时自动纠正，并在光功率旁标注“已纠偏”'
+-						])
+-					]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '从光猫准入认证模式'), authSel ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '透传 IPTV 组播 VLAN (0=关闭)'), iptvVid ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '上行带宽分配（DBA，修改后重启 FTTR 服务）'), E('div', {}, [ dbaSel, E('br'), dbaStatus ]) ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '每个从光猫保证上行带宽 (Mbps，仅硬件 DBA，0 = 原厂 1.6)'), gMbps ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '每个从光猫上行带宽上限 (Mbps，仅硬件 DBA，0 = 原厂 1230)'), mMbps ]),
+-					E('div', { 'class': 'zfttr-actions' }, [
+-						E('button', {
+-							'type': 'button',
+-							'class': 'zfttr-btn zfttr-btn-primary',
+-							'click': function(ev) {
+-								var btn = ev.currentTarget;
+-								if (btn) btn.disabled = true;
+-								api.setGlobal({
+-									enabled: enInput.checked,
+-									auto_bridge: brInput.checked,
+-									hairpin: hpInput.checked,
+-									hw_upstream: upInput.checked,
+-									onu_optical_fix: ofInput.checked,
+-									auth_mode: authSel.value,
+-									dba_mode: dbaSel.value,
+-									guaranteed_mbps: mbpsOut(gMbps),
+-									max_mbps: mbpsOut(mMbps),
+-									iptv_vlan: Number(iptvVid.value)
+-								}).then(function(res) {
+-									if (btn) btn.disabled = false;
+-									if (res && res.ok === false)
+-										ui.addTimeLimitedNotification(null, E('p', {}, [res.error || '配置保存失败']), 4500, 'danger');
+-									else {
+-										ui.addTimeLimitedNotification(null, E('p', {}, [(res && res.restarted) ?
+-											'设置已更改，FTTR 服务正在重启，从光猫会重新注册' : 'FTTR 全局业务配置已保存']), 3000, 'notice');
+-										/* zte-fttrd reloads in the background; show the path it ends up with */
+-										window.setTimeout(function() { self.reloadView(container); }, 3000);
+-									}
+-								}).catch(function(err) {
+-									if (btn) btn.disabled = false;
+-									ui.addTimeLimitedNotification(null, E('p', {}, [(err && err.message) ? err.message : String(err)]), 4500, 'danger');
+-								});
+-							}
+-						}, '保存并应用')
+-					])
+-				])
+-			]),
+-			E('div', { 'class': 'zfttr-card' }, [
+-				E('div', { 'class': 'zfttr-head' }, [
+-					E('div', {}, [
+-						E('h3', { 'class': 'zfttr-title' }, 'LOID 认证'),
+-						E('div', { 'class': 'zfttr-sub' }, '通过 SN 准入后，再按从光猫上报的 LOID（逻辑标识）和密码决定是否放行业务。认证通过前，从光猫只保留 OMCI 管理通道，不转发任何数据。')
+-					])
+-				]),
+-				(olt.loid_invalid || cfg.loid_auth === 'invalid') ? E('div', {
+-					'style': 'border-left:4px solid #dc2626;background:rgba(220,38,38,0.08);padding:10px 14px;margin-bottom:12px;'
+-				}, 'LOID 认证设置无效：新接入的从光猫只保留管理通道，不会放行业务。请检查后重新保存下面的设置。') : '',
+-				E('div', { 'class': 'zfttr-form' }, [
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '认证模式'), laSel ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, 'LOID 预设'), lpSel ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, 'LOID（自定义预设时使用）'), loidIn ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, 'LOID 密码（自定义预设时使用）'), lpwIn ]),
+-					E('div', { 'class': 'zfttr-row' }, [
+-						E('label', {}, '清除已保存的密码'),
+-						E('label', { 'style': 'display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--zfttr-muted);' }, [ lpwClr, ' 保存时删除已保存的 LOID 密码' ])
+-					]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '读取 LOID 的实体'), lmSel ]),
+-					E('div', { 'class': 'zfttr-row' }, [
+-						E('label', {}, '拒绝重复的 LOID'),
+-						E('label', { 'style': 'display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--zfttr-muted);' }, [ ldInput, ' 同一个 LOID 只放行一台从光猫（只在自定义预设加“校验 LOID”或“校验 LOID 和密码”时生效）' ])
+-					]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '被拒绝后的重试间隔（秒，每次加倍，最长 600）'), lrIn ]),
+-					E('div', { 'class': 'zfttr-sub', 'style': 'margin:6px 0 10px;' }, '电信 FTTR 预设按 LOID subGateway、密码 0000000000 校验；ZWRT 从光猫只有在其本机设置 pon.main.fttr_slave=1 后才上报这组值（默认关闭，以免伪造的 OLT 换走运营商 LOID）。开启后，页面会显示每台从光猫上报的 LOID。保存后，已在线的从光猫会重新注册，并按新规则认证。'),
+-					E('div', { 'class': 'zfttr-actions' }, [
+-						E('button', {
+-							'type': 'button',
+-							'class': 'zfttr-btn zfttr-btn-primary',
+-							'click': function(ev) {
+-								var btn = ev.currentTarget;
+-								if (btn) btn.disabled = true;
+-								api.setLoid({
+-									loid_auth: laSel.value,
+-									loid_profile: lpSel.value,
+-									loid: loidIn.value,
+-									loid_password: lpwIn.value,
+-									clear_loid_password: lpwClr.checked,
+-									loid_me: lmSel.value,
+-									loid_dup_check: ldInput.checked,
+-									loid_retry_sec: Number(lrIn.value)
+-								}).then(function(res) {
+-									if (btn) btn.disabled = false;
+-									if (res && res.ok === false)
+-										ui.addTimeLimitedNotification(null, E('p', {}, res.error || 'LOID 认证设置保存失败'), 4500, 'danger');
+-									else {
+-										ui.addTimeLimitedNotification(null, E('p', {}, 'LOID 认证设置已生效'), 3000, 'notice');
+-										self.reloadView(container);
+-									}
+-								}).catch(function(err) {
+-									if (btn) btn.disabled = false;
+-									ui.addTimeLimitedNotification(null, E('p', {}, (err && err.message) ? err.message : String(err)), 4500, 'danger');
+-								});
+-							}
+-						}, '保存 LOID 设置')
+-					])
+-				])
+-			]),
+-			E('div', { 'class': 'zfttr-card' }, [
+-				E('div', { 'class': 'zfttr-head' }, [
+-					E('div', {}, [
+-						E('h3', { 'class': 'zfttr-title' }, '管理 VLAN'),
+-						E('div', { 'class': 'zfttr-sub' }, '主光猫通过 OMCI 向从光猫下发一个管理 VLAN，并在该 VLAN 上提供独立的小子网和 DHCP。ZWRT 从光猫需在本机设置 pon.main.fttr_slave=1 并重新注册（重启即可），之后在这个 VLAN 上获取管理地址，可直接 ssh 或打开网页管理，与用户局域网隔离。')
+-					])
+-				]),
+-				mgPresent ? '' : E('div', { 'class': 'zfttr-sub', 'style': 'margin:0 0 10px;' }, '当前配置中还没有管理 VLAN 设置，下面显示的是默认值，保存后创建。'),
+-				E('div', { 'class': 'zfttr-form' }, [
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '启用管理 VLAN'), mkCheck(mgEn, '向从光猫下发管理 VLAN，并在主光猫上提供管理子网') ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '管理 VLAN ID (2..4094)'), mgVid ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '主光猫管理地址'), mgIp ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '子网掩码'), mgMask ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '允许局域网访问'), mkCheck(mgLan, '局域网电脑可打开从光猫的管理网页（经主光猫转发并做地址转换）') ]),
+-					E('div', { 'class': 'zfttr-sub', 'style': 'margin:6px 0 10px;' }, '管理 VLAN ID 不能是局域网已在使用的 VLAN，也不能是系统保留的 59..62。DHCP 地址池为子网内的 .100 到 .199，所以掩码最长 /24。修改 VLAN ID 或开关后，在线的从光猫会重新下发配置，业务中断几秒。'),
+-					E('div', { 'class': 'zfttr-actions' }, [
+-						E('button', {
+-							'type': 'button',
+-							'class': 'zfttr-btn zfttr-btn-primary',
+-							'click': function(ev) {
+-								var btn = ev.currentTarget;
+-								var vid = Number(mgVid.value);
+-								if (!(vid >= 2 && vid <= 4094 && Math.floor(vid) === vid)) {
+-									ui.addTimeLimitedNotification(null, E('p', {}, '管理 VLAN ID 需为 2..4094 的整数'), 4500, 'danger');
+-									return;
+-								}
+-								if (!validIp(mgIp.value.trim())) {
+-									ui.addTimeLimitedNotification(null, E('p', {}, '主光猫管理地址不是有效的 IPv4 地址'), 4500, 'danger');
+-									return;
+-								}
+-								if (btn) btn.disabled = true;
+-								api.setMgmt({
+-									enabled: mgEn.checked,
+-									vid: vid,
+-									ipaddr: mgIp.value.trim(),
+-									netmask: mgMask.value,
+-									lan_access: mgLan.checked
+-								}).then(function(res) {
+-									if (btn) btn.disabled = false;
+-									if (res && res.ok === false)
+-										ui.addTimeLimitedNotification(null, E('p', {}, [ res.error || '管理 VLAN 设置保存失败' ]), 4500, 'danger');
+-									else {
+-										ui.addTimeLimitedNotification(null, E('p', {}, '管理 VLAN 设置已保存'), 3000, 'notice');
+-										self.reloadView(container);
+-									}
+-								}).catch(function(err) {
+-									if (btn) btn.disabled = false;
+-									ui.addTimeLimitedNotification(null, E('p', {}, [ (err && err.message) ? err.message : String(err) ]), 4500, 'danger');
+-								});
+-							}
+-						}, '保存管理 VLAN 设置')
+-					])
+-				]),
+-				E('div', { 'class': 'zfttr-sub', 'style': 'margin:14px 0 8px;' }, [ mgIfText ]),
+-				E('div', { 'class': 'zfttr-table-wrap' }, [
+-					E('table', { 'class': 'zfttr-table' }, [
+-						E('thead', {}, E('tr', {}, [ E('th', {}, '主机名'), E('th', {}, 'IP 地址'), E('th', {}, 'MAC 地址'), E('th', {}, '管理网页') ])),
+-						E('tbody', {}, mlRows.length ? mlRows : [
+-							E('tr', {}, E('td', { 'colspan': 4, 'style': 'text-align:center;color:var(--zfttr-muted);padding:16px;' }, '管理子网内暂无 DHCP 租约'))
+-						])
+-					])
+-				]),
+-				mlSlaves ? E('div', { 'class': 'zfttr-sub', 'style': 'margin:14px 0 8px;' }, '各从光猫的管理地址：ZWRT 从光猫在管理 VLAN 上获取地址；原厂从光猫不下发管理 VLAN（ZWRT 从光猫没有管理地址时也一样），按主光猫学到的该从光猫下的 MAC 从局域网 DHCP 租约中尽力匹配，主机名含型号的作为其地址。') : '',
+-				mlSlaves ? E('div', { 'class': 'zfttr-table-wrap' }, [
+-					E('table', { 'class': 'zfttr-table' }, [
+-						E('thead', {}, E('tr', {}, [ E('th', {}, '从光猫'), E('th', {}, '类型'), E('th', {}, '管理 VLAN 状态'), E('th', {}, '地址') ])),
+-						E('tbody', {}, slRows.length ? slRows : [
+-							E('tr', {}, E('td', { 'colspan': 4, 'style': 'text-align:center;color:var(--zfttr-muted);padding:16px;' }, '暂无从光猫，或 FTTR 下行光口未启用'))
+-						])
+-					])
+-				]) : ''
+-			]),
+-			E('div', { 'class': 'zfttr-card' }, [
+-				E('div', { 'class': 'zfttr-head' }, [ E('h3', { 'class': 'zfttr-title' }, '预设从光猫白名单与房间别名') ]),
+-				E('div', { 'class': 'zfttr-actions', 'style': 'margin-bottom:12px;' }, [
+-					E('div', { 'style': 'flex:1;min-width:180px;' }, newSn),
+-					E('div', { 'style': 'flex:1;min-width:160px;' }, newAlias),
+-					E('button', {
+-						'type': 'button',
+-						'class': 'zfttr-btn zfttr-btn-primary',
+-						'click': function(ev) {
+-							var btn = ev.currentTarget;
+-							if (btn) btn.disabled = true;
+-							api.saveOnu({ sn: newSn.value, alias: newAlias.value, whitelisted: true }).then(function(res) {
+-								if (btn) btn.disabled = false;
+-								if (res && res.ok === false) {
+-									ui.addTimeLimitedNotification(null, E('p', {}, [res.error || '添加白名单失败']), 4500, 'danger');
+-								} else {
+-									newSn.value = '';
+-									newAlias.value = '';
+-									ui.addTimeLimitedNotification(null, E('p', {}, ['已添加白名单节点']), 3000, 'notice');
+-									self.reloadView(container);
+-								}
+-							}).catch(function(err) {
+-								if (btn) btn.disabled = false;
+-								ui.addTimeLimitedNotification(null, E('p', {}, [(err && err.message) ? err.message : String(err)]), 4500, 'danger');
+-							});
+-						}
+-					}, '添加白名单节点')
+-				]),
+-				E('div', { 'class': 'zfttr-table-wrap' }, [
+-					E('table', { 'class': 'zfttr-table' }, [
+-						E('thead', {}, E('tr', {}, [ E('th', {}, '序列号 (SN)'), E('th', {}, '房间别名'), E('th', {}, '白名单状态'), E('th', {}, 'LOID 认证'), E('th', {}, '操作') ])),
+-						E('tbody', {}, wlRows.length ? wlRows : [
+-							E('tr', {}, E('td', { 'colspan': 5, 'style': 'text-align:center;color:var(--zfttr-muted);padding:16px;' }, '暂无白名单登记记录'))
+-						])
+-					])
+-				])
+-			])
+-		]);
++		return panel.settings(this, data, container, {
++			authSel: authSel, brInput: brInput, dbaMode: dbaMode,
++			dbaSel: dbaSel, dbaStatus: dbaStatus, enInput: enInput,
++			gMbps: gMbps, hpInput: hpInput, iptvVid: iptvVid,
++			laSel: laSel, ldInput: ldInput, lmSel: lmSel,
++			loidIn: loidIn, lpSel: lpSel, lpwClr: lpwClr,
++			lpwIn: lpwIn, lrIn: lrIn, mMbps: mMbps,
++			mbpsOut: mbpsOut, mgEn: mgEn, mgIfText: mgIfText,
++			mgIp: mgIp, mgLan: mgLan, mgMask: mgMask,
++			mgVid: mgVid, mlRows: mlRows, mlSlaves: mlSlaves,
++			newAlias: newAlias, newSn: newSn, ofInput: ofInput,
++			slRows: slRows, upInput: upInput, wlRows: wlRows
++		});
+ 	},
+ 
+ 	render: function(r) {
+-		var container = E('div');
++		var container = E('div', { 'class': 'zfttr-root' });
+ 		dom.content(container, this.renderBody(r[0], container, r[1]));
+ 		return container;
+ 	},
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/optical.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/optical.js
+@@ -3,6 +3,7 @@
+ 'require dom';
+ 'require poll';
+ 'require zte-fttr.api as api';
++'require zte-fttr.panel as panel';
+ 
+ return view.extend({
+ 	busy: false,
+@@ -10,110 +11,13 @@
+ 
+ 	load: function() {
+ 		api.ensureCss();
+-		return api.getDashboard();
+-	},
+-
+-	renderContent: function(data, container) {
+-		var self = this;
+-		var olt = (data && data.olt) || {};
+-		var onus = (data && data.onus) || [];
+-
+-		var budgetRows = onus.map(function(o) {
+-			var loss = (isFinite(Number(olt.tx_dbm)) && isFinite(Number(o.onu_rx_dbm))) ?
+-				((Number(olt.tx_dbm) - Number(o.onu_rx_dbm)).toFixed(2) + ' dB') : '--';
+-			return E('tr', {}, [
+-				E('td', {}, [ o.display_name || o.alias || o.sn ]),
+-				E('td', {}, o.online ? (o.distance_m.toFixed(1) + ' m') : '-'),
+-				E('td', {}, api.fmtDbm(olt.tx_dbm)),
+-				E('td', {}, [ E('span', {}, api.fmtDbm(o.onu_rx_dbm)), api.opticalFixMark(o) ]),
+-				E('td', {}, loss),
+-				E('td', {}, api.fmtDbm(o.olt_rx_dbm)),
+-				E('td', {}, o.onu_id >= 0 ? E('button', {
+-					'type': 'button',
+-					'class': 'zfttr-btn ' + (o.blocked ? '' : 'zfttr-btn-danger'),
+-					'click': function() {
+-						var doToggle = function() {
+-							self.busy = true;
+-							return api.oltAction({
+-								cmd: o.blocked ? 'unisolate_onu' : 'isolate_onu',
+-								onu_id: o.onu_id
+-							}).then(function(res) {
+-								if (res && res.ok === false) {
+-									self.busy = false;
+-									return res;
+-								}
+-								return api.getDashboard().then(function(d) {
+-									self.busy = false;
+-									dom.content(container, self.renderContent(d, container));
+-									return res;
+-								});
+-							}).catch(function(err) {
+-								self.busy = false;
+-								throw err;
+-							});
+-						};
+-						if (!o.blocked) {
+-							api.confirmModal('手工隔离从光猫', '确认手工隔离从光猫 [' + (o.display_name || o.alias || o.sn) + ']？该节点发光器将被 PLOAM 关断。', '确认隔离', doToggle);
+-							return;
+-						}
+-						doToggle();
+-					}
+-				}, o.blocked ? '解除隔离' : '手工隔离') : '-')
+-			]);
+-		});
+-
+-		var bobChip = olt.bob_chip || 'UX3326';
+-		var calName = olt.cal_file || bobChip;
+-		var calPill = olt.calibrated ? api.pill('ok', calName + ' 校准已加载 (' + olt.cal_crc32 + ')') :
+-			(olt.hw_ready && olt.bob_id_ok === false) ? api.pill('warn', '未识别到 ' + bobChip + ' 芯片，下行激光保持关闭') :
+-			(olt.cal_loaded === false) ? api.pill('warn', '未找到可用的 ' + bobChip + ' 校准文件，下行激光保持关闭') :
+-			api.pill('warn', '未加载 ' + bobChip + ' 校准表');
+-
+-		return E('div', { 'class': 'zfttr-root' }, [
+-			E('div', { 'class': 'zfttr-card' }, [
+-				E('div', { 'class': 'zfttr-head' }, [
+-					E('h3', { 'class': 'zfttr-title' }, [ '主网关 ' + bobChip + ' OLT 光模块 DDM 实时遥测' ]),
+-					calPill
+-				]),
+-				E('div', { 'class': 'zfttr-stats' }, [
+-					E('div', { 'class': 'zfttr-stat' }, [ E('div', { 'class': 'zfttr-stat-k' }, '1490nm 连续发光功率'), E('div', { 'class': 'zfttr-stat-v' }, api.fmtDbm(olt.tx_dbm)) ]),
+-					E('div', { 'class': 'zfttr-stat' }, [ E('div', { 'class': 'zfttr-stat-k' }, '激光器偏置电流'), E('div', { 'class': 'zfttr-stat-v' }, isFinite(Number(olt.bias_ma)) ? (Number(olt.bias_ma).toFixed(2) + ' mA') : '--') ]),
+-					E('div', { 'class': 'zfttr-stat' }, [ E('div', { 'class': 'zfttr-stat-k' }, 'BOSA 模块温度'), E('div', { 'class': 'zfttr-stat-v' }, isFinite(Number(olt.temp_c)) ? (Number(olt.temp_c).toFixed(1) + ' °C') : '--') ]),
+-					E('div', { 'class': 'zfttr-stat' }, [ E('div', { 'class': 'zfttr-stat-k' }, '供电电压 Vcc'), E('div', { 'class': 'zfttr-stat-v' }, isFinite(Number(olt.vcc_v)) ? (Number(olt.vcc_v).toFixed(3) + ' V') : '--') ])
+-				])
+-			]),
+-			E('div', { 'class': 'zfttr-card' }, [
+-				E('div', { 'class': 'zfttr-head' }, [ E('h3', { 'class': 'zfttr-title' }, '分光支路双向光链路衰减预算与隔离诊断') ]),
+-				E('div', { 'class': 'zfttr-table-wrap' }, [
+-					E('table', { 'class': 'zfttr-table' }, [
+-						E('thead', {}, E('tr', {}, [
+-							E('th', {}, '从光猫节点'), E('th', {}, 'EqD 测距'), E('th', {}, '主光猫发光'),
+-							E('th', {}, '从光猫收光 (ME 263)'), E('th', {}, '下行全程光衰'), E('th', {}, 'OLT 突发收光 (0x03022d)'),
+-							E('th', {}, '故障隔离')
+-						])),
+-						E('tbody', {}, budgetRows.length ? budgetRows : [
+-							E('tr', {}, E('td', { 'colspan': 7, 'style': 'text-align:center;color:var(--zfttr-muted);padding:16px;' }, '暂无从光猫光链路遥测数据'))
+-						])
+-					])
+-				])
+-			])
+-		]);
++		return api.getDashboard().catch(function() { return {}; });
+ 	},
+ 
+ 	render: function(data) {
+-		var container = E('div');
+-		var self = this;
+-		dom.content(container, this.renderContent(data, container));
+-		poll.add(function() {
+-			if (self.busy)
+-				return Promise.resolve();
+-			var seq = ++self.refreshSeq;
+-			return api.getDashboard().then(function(d) {
+-				if (seq === self.refreshSeq && !self.busy)
+-					dom.content(container, self.renderContent(d, container));
+-			});
+-		}, 5);
+-		return container;
++		return panel.boot(this, data, function(d, root) {
++			return panel.optical(this, d, root);
++		}, poll);
+ 	},
+ 
+ 	handleSaveApply: null,

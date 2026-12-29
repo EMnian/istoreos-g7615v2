@@ -1,0 +1,714 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Shared PON and FTTR panels. Scope the theme to the two LuCI views. */
+.optics, .zfttr-modal {
+	--paper: #fff;
+	--mist: #f5f7fb;
+	--ink: #1b2943;
+	--note: #62708a;
+	--line: #e4e9f2;
+	--edge: #d5ddec;
+	--primary: #4c5be6;
+	--primary-fg: #4251d4;
+	--primary-wash: #eef1ff;
+	--live: #078365;
+	--live-wash: #e1f8f1;
+	--warning: #9b5a08;
+	--warning-wash: #fff3df;
+	--failure: #c2384c;
+	--failure-wash: #ffedf0;
+	--wire: #b4c4f7;
+	--pin: #16b38d;
+	--shade: 0 2px 6px rgba(32,49,86,.035);
+	--pad: 26px;
+	--zfttr-surface: var(--paper);
+	--zfttr-muted: var(--note);
+	--zfttr-text: var(--ink);
+	--zfttr-border: var(--line);
+	--zfttr-accent: var(--primary-fg);
+	--zpon-surface: var(--paper);
+	--zpon-text: var(--ink);
+	--zpon-text-muted: var(--note);
+	--zpon-accent: var(--primary-fg);
+	--zpon-btn-primary-bg: var(--primary);
+	--zpon-border: var(--line);
+	--zpon-surface-alt: var(--mist);
+	--zpon-warn: var(--warning);
+	--zpon-err: var(--failure);
+	--zpon-ok: var(--live);
+}
+body[theme="dark"] .optics, body[theme="dark"] .zfttr-modal,
+body.dark .optics, body.dark .zfttr-modal, html[data-darkmode="true"] body:not([theme="light"]) .optics {
+	--paper: #20283a;
+	--mist: #293448;
+	--ink: #ecf1fe;
+	--note: #acb9d1;
+	--line: #344259;
+	--edge: #465672;
+	--primary: #5665e6;
+	--primary-fg: #adbaff;
+	--primary-wash: #303b62;
+	--live: #56e0bb;
+	--live-wash: #143e3a;
+	--warning: #ffd189;
+	--warning-wash: #463626;
+	--failure: #ff98a5;
+	--failure-wash: #502d3b;
+	--wire: #576ea7;
+	--shade: none;
+	color-scheme: dark;
+}
+@media (prefers-color-scheme:dark) {
+	body:not([theme="light"]) .optics, body:not([theme="light"]) .zfttr-modal {
+		--paper:#20283a; --mist:#293448; --ink:#ecf1fe; --note:#acb9d1;
+		--line:#344259; --edge:#465672; --primary:#5665e6; --primary-fg:#adbaff;
+		--primary-wash:#303b62; --live:#56e0bb; --live-wash:#143e3a;
+		--warning:#ffd189; --warning-wash:#463626; --failure:#ff98a5;
+		--failure-wash:#502d3b; --wire:#576ea7; --shade:none; color-scheme:dark;
+	}
+}
+.optics {
+	container-type: inline-size;
+	display: grid;
+	grid-template-columns: minmax(0,1fr);
+	gap: 18px;
+	width: 100%;
+	min-width: 0;
+	color: var(--ink);
+	font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+	text-align: left;
+}
+.optics *, .optics *::before, .optics *::after { box-sizing: border-box; }
+.optics [hidden] { display: none !important; }
+.optics .op-muted { --tone: var(--note); --wash: var(--mist); }
+.optics .op-ok { --tone: var(--live); --wash: var(--live-wash); }
+.optics .op-warn { --tone: var(--warning); --wash: var(--warning-wash); }
+.optics .op-err { --tone: var(--failure); --wash: var(--failure-wash); }
+.optics .op-surface {
+	min-width: 0;
+	background: var(--paper);
+	border: 1px solid var(--line);
+	border-radius: 16px;
+	box-shadow: var(--shade);
+	padding: var(--pad);
+}
+.optics .op-icon { display: block; width: 18px; height: 18px; flex: none; }
+.optics .op-head, .optics .op-lead, .optics .op-actions, .optics .op-service, .optics .op-meter-label {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.optics .op-head { justify-content: space-between; margin-bottom: 18px; }
+.optics .op-lead { gap: 14px; }
+.optics .op-emblem, .optics .op-node-icon {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 50px;
+	height: 50px;
+	border-radius: 15px;
+	color: var(--tone);
+	background: var(--wash);
+}
+.optics .op-emblem .op-icon { width: 26px; height: 26px; }
+.optics .op-heading { flex: 1; min-width: 0; }
+.optics h2.op-heading-title, .optics h3.op-title {
+	display: block;
+	padding: 0;
+	margin: 0;
+	border: none;
+	background: none;
+	border-radius: 0;
+	font-weight: 650;
+	color: var(--ink);
+	line-height: 1.4;
+	box-shadow: none;
+	font-family: inherit;
+	font-size: 21px;
+	letter-spacing: .01em;
+}
+.optics h3.op-title { font-size: 17px; }
+.optics .op-note { color: var(--note); font-size: 13px; font-weight: 400; line-height: 1.55; }
+.optics .op-heading .op-note { margin-top: 3px; font-size: 14px; }
+.optics .op-service { flex-wrap: wrap; }
+.optics .op-actions .op-actions { gap: 4px; }
+.optics .op-button, .optics .op-node-button, .optics .op-web {
+	-webkit-appearance: none;
+	appearance: none;
+	margin: 0;
+	background: var(--paper);
+	border: 1px solid var(--edge);
+	border-radius: 9px;
+	box-shadow: none;
+	color: var(--ink);
+	font: inherit;
+	font-weight: 550;
+	text-decoration: none !important;
+	text-shadow: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0 15px;
+	gap: 7px;
+	cursor: pointer;
+	min-height: 40px;
+	white-space: nowrap;
+	transition: color .15s, background-color .15s, border-color .15s;
+}
+.optics .op-button:hover, .optics .op-web:hover { color: var(--primary-fg); border-color: var(--wire); background: var(--primary-wash); }
+.optics .op-square {
+	color: var(--note);
+	width: 40px;
+	border: none;
+	padding: 0;
+	background: none;
+}
+.optics .op-primary { background: var(--primary); color: white; border-color: var(--primary); }
+.optics .op-primary:hover { color: white; border-color: #3646c7; background: #3646c7; }
+.optics .op-quiet { color: var(--primary-fg); background: var(--primary-wash); border: none; }
+.optics .op-danger, .optics .op-danger:hover { color: var(--failure); background: var(--failure-wash); border-color: transparent; }
+.optics button:disabled { opacity: .55; cursor: not-allowed; }
+.optics :is(button, summary, input, a, select):focus-visible { outline: 3px solid var(--primary-fg); outline-offset: 2px; }
+.optics .op-refreshing .op-icon { animation: op-turn 1s linear infinite; }
+@keyframes op-turn { to { transform: rotate(360deg); } }
+.optics .op-notice {
+	background: var(--wash);
+	color: var(--tone);
+	border-radius: 10px;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 12px 16px;
+}
+.optics .op-lead + .op-notice, .optics .op-steps + .op-notice { margin-top: 20px; }
+.optics .op-error { white-space: pre-wrap; word-break: break-word; }
+/* One visual hierarchy for line readings and room counts */
+.optics .op-meters, .optics .op-metrics, .optics .op-detail-grid {
+	display: grid;
+	grid-template-columns: repeat(3,minmax(0,1fr));
+	gap: 0;
+	margin-top: 22px;
+	padding-top: 22px;
+	border-top: 1px solid var(--line);
+}
+.optics .op-four { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.optics .op-metrics > *, .optics .op-meter { padding: 0 var(--pad); border-left: 1px solid var(--line); }
+.optics .op-metrics > :first-child, .optics .op-meter:first-child { border: none; padding-left: 0; }
+.optics .op-metrics > :last-child, .optics .op-meter:last-child { padding-right: 0; }
+.optics .op-field { display: flex; flex-direction: column; min-width: 0; }
+.optics .op-label, .optics .op-meter-label { font-size: 14px; font-weight: 450; color: var(--note); }
+.optics .op-meter-label { gap: 7px; }
+.optics .op-meter-label .op-icon { color: var(--primary-fg); width: 16px; height: 16px; }
+.optics .op-reading, .optics .op-value {
+	font-size: 26px;
+	font-weight: 620;
+	line-height: 1.35;
+	margin-top: 6px;
+	color: var(--ink);
+}
+.optics .op-total { font-size: .72em; font-weight: 450; color: var(--note); }
+.optics .op-unit { font-size: 14px; margin-left: 5px; font-weight: 450; color: var(--note); }
+.optics .op-range {
+	position: relative;
+	height: 6px;
+	margin: 15px 4px 5px;
+	background: var(--line);
+	border-radius: 9px;
+}
+.optics .op-normal, .optics .op-pin { position: absolute; top: 0; height: 100%; border-radius: inherit; }
+.optics .op-normal { left: var(--low); width: calc(var(--high) - var(--low)); background: var(--pin); opacity: .55; }
+.optics .op-pin {
+	left: var(--pos);
+	top: 50%;
+	transform: translate(-50%,-50%);
+	width: 13px;
+	height: 13px;
+	background: var(--tone);
+	border: 2px solid var(--paper);
+	box-shadow: 0 0 0 1px var(--tone);
+}
+.optics .op-caution { display: block; color: var(--tone); font-size: 13px; margin-top: 10px; }
+.optics .op-steps {
+	display: flex;
+	align-items: center;
+	padding: 19px 22px;
+	margin-top: 22px;
+	background: var(--mist);
+	border-radius: 12px;
+}
+.optics .op-step { display: flex; align-items: center; min-width: 0; gap: 10px; }
+.optics .op-step:not(:last-child) { flex: 1; }
+.optics .op-step:not(:last-child)::after { content: ""; flex: 1; margin: 0 16px 0 6px; border-top: 2px dashed var(--edge); }
+.optics .op-step-icon {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	color: #fff;
+	background: var(--tone);
+	width: 25px;
+	height: 25px;
+	border-radius: 50%;
+	font-weight: 700;
+}
+.optics .op-step-icon .op-icon { stroke-width: 2.6; width: 16px; height: 16px; }
+.optics .op-muted .op-step-icon { background: var(--paper); color: var(--note); border: 1px solid var(--edge); }
+.optics .op-step-text { display: flex; flex-direction: column; font-weight: 600; }
+.optics .op-step-text .op-note { color: var(--tone); }
+.optics .op-detail-grid {
+	grid-template-columns: repeat(auto-fit,minmax(min(185px,100%),1fr));
+	padding: 18px;
+	background: var(--mist);
+	margin: 0;
+	gap: 18px;
+	border: none;
+	border-radius: 12px;
+}
+.optics .op-detail-grid .op-value { font-size: 16px; margin-top: 4px; }
+.optics .op-detail-grid + .op-button { margin-top: 14px; }
+/* Native disclosures keep keyboard and screen reader behavior */
+.optics .op-group { padding: 0 var(--pad); }
+.optics .op-fold { min-width: 0; padding: 0; margin: 0; background: transparent; border: none; }
+.optics .op-fold + .op-fold { border-top: 1px solid var(--line); }
+.optics .op-summary {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 64px;
+	padding: 10px 0;
+	color: var(--ink);
+	list-style: none;
+	cursor: pointer;
+	font-weight: 550;
+	font-size: 15px;
+}
+.optics .op-summary::-webkit-details-marker { display: none; }
+.optics .op-summary::marker { content: ""; }
+.optics .op-summary .op-icon { color: var(--primary-fg); width: 19px; height: 19px; }
+.optics .op-summary-title { flex: 1; min-width: 0; }
+.optics .op-summary-meta { display: flex; align-items: center; gap: 15px; font-size: 14px; color: var(--note); font-weight: 400; max-width: 63%; }
+.optics .op-summary > .op-icon:last-child { color: var(--note); width: 16px; height: 16px; transition: transform .2s; }
+.optics .op-summary:hover, .optics .op-fold[open] > .op-summary { color: var(--primary-fg); }
+.optics .op-fold[open] > .op-summary > .op-icon:last-child { transform: rotate(90deg); }
+.optics .op-inside { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; padding: 0 0 20px; }
+.optics .op-inside > .op-button { justify-self: start; }
+.optics .op-paths { padding-bottom: 6px; }
+.optics .op-paths > .op-head { margin-bottom: 8px; }
+.optics .op-loss { font-size: 14px; font-weight: 500; }
+
+/* Room topology. The vertical spine connects the centers, including rows
+   which wrap. No fixed-height chart or duplicate desktop-only table. */
+.optics .op-tree {
+	--span: clamp(30px,5cqw,72px);
+	display: grid;
+	align-items: center;
+	grid-template-columns: minmax(148px,23%) 1fr;
+	column-gap: var(--span);
+	padding: 0 0 2px;
+}
+.optics .op-master {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	position: relative;
+	background: linear-gradient(148deg,var(--primary-wash),var(--mist));
+	border-radius: 15px;
+	padding: 17px 8px 20px;
+	text-align: center;
+	gap: 3px;
+}
+.optics .op-hardware { width: min(166px,96%); aspect-ratio: 182/107; background: url("gateway.svg?v=1") no-repeat center / contain; }
+.optics .op-master strong { font-size: 16px; font-weight: 650; line-height: 1.4; }
+.optics .op-master .op-tag { margin-top: 8px; }
+.optics .op-tag {
+	display: inline-flex;
+	flex: none;
+	gap: 7px;
+	align-items: center;
+	justify-content: center;
+	padding: 4px 10px;
+	border-radius: 20px;
+	font-size: 13px;
+	font-weight: 550;
+	line-height: 1.5;
+	white-space: nowrap;
+	color: var(--tone);
+	background: var(--wash);
+}
+.optics .op-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.optics .op-master::after, .optics .op-branch::before, .optics .op-branch::after { content: ""; position: absolute; pointer-events: none; }
+.optics .op-master::after { left: 100%; width: calc(var(--span) + 2px); top: 50%; border-top: 2px solid var(--wire); }
+.optics .op-branches { list-style: none; padding: 0; margin: 0; min-width: 0; }
+.optics .op-branch { list-style: none; margin: 0; padding: 6px 0 6px var(--span); position: relative; min-width: 0; }
+.optics .op-branch::before { left: 0; top: 0; height: 100%; width: var(--span); border-left: 2px solid var(--wire); }
+.optics .op-branch::after { left: 0; top: 50%; width: var(--span); border-top: 2px solid var(--wire); }
+.optics .op-branch:first-child::before { top: 50%; height: 50%; border-top: 2px solid var(--wire); border-top-left-radius: 14px; }
+.optics .op-branch:last-child::before { top: 0; height: calc(50% + 2px); border-bottom: 2px solid var(--wire); border-bottom-left-radius: 14px; }
+.optics .op-branch:first-child::after, .optics .op-branch:last-child::after, .optics .op-branch:only-child::before { display: none; }
+.optics .op-branch:only-child::after { display: block; }
+.optics .op-node {
+	display: flex;
+	align-items: center;
+	background: var(--paper);
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	box-shadow: var(--shade);
+	transition: border-color .2s;
+}
+.optics .op-node:hover { border-color: var(--wire); }
+.optics .op-node-button {
+	flex: 1;
+	min-width: 0;
+	display: grid;
+	grid-template-columns: 42px minmax(0,1fr) auto auto 16px;
+	gap: 14px;
+	justify-items: start;
+	padding: 15px 17px;
+	border: 0;
+	background: transparent;
+	text-align: left;
+	white-space: normal;
+}
+.optics .op-node-button:hover strong { color: var(--primary-fg); }
+.optics .op-node-button > .op-icon { width: 15px; color: var(--note); justify-self: end; }
+.optics .op-node-icon { width: 42px; height: 42px; border-radius: 12px; }
+.optics .op-node-icon .op-icon { width: 22px; height: 22px; }
+.optics .op-branch.op-ok .op-node-icon { color: var(--primary-fg); background: var(--primary-wash); }
+.optics .op-room { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.optics .op-room strong { font-size: 16px; font-weight: 620; }
+.optics .op-level { white-space: nowrap; color: var(--ink); font-size: 14px; font-weight: 500; }
+.optics .op-level.op-warn, .optics .op-level.op-err { color: var(--tone); }
+.optics .op-web { display: flex; border: none; padding: 0; width: 40px; margin: 0 8px 0 -6px; color: var(--primary-fg); }
+.optics .op-web .op-icon { width: 16px; height: 16px; }
+.optics .op-empty { padding: 32px 12px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; background: var(--mist); border-radius: 12px; color: var(--note); }
+.optics .op-empty .op-icon { color: var(--primary-fg); width: 32px; height: 32px; margin-bottom: 4px; }
+.optics .op-empty strong { color: var(--ink); font-size: 16px; }
+.optics .op-mini { padding: 14px; }
+/* Editors and native map controls */
+.optics .op-editor > .op-head { margin-bottom: 6px; }
+.optics .op-row {
+	padding: 14px 0;
+	display: grid;
+	grid-template-columns: minmax(0,1fr) minmax(220px,46%);
+	align-items: center;
+	gap: 18px;
+	min-height: 62px;
+}
+.optics .op-row + .op-row, .optics .op-row + .op-fold, .optics .op-row + .op-subform > .op-row:first-child { border-top: 1px solid var(--line); }
+.optics .op-caption label { display: block; padding: 0; margin: 0; font-size: 15px; font-weight: 500; color: var(--ink); cursor: pointer; }
+.optics .op-caption .op-note { margin-top: 3px; }
+.optics .op-control { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
+.optics .op-control .zfttr-input, .optics .op-control .zfttr-select, .zfttr-modal .zfttr-input {
+	border-radius: 9px;
+	border: 1px solid var(--edge);
+	background-color: var(--paper);
+	color: var(--ink);
+	width: 100%;
+	max-width: 345px;
+	box-shadow: none;
+	min-width: 0;
+	height: 40px;
+	font-size: 14px;
+	padding: 0 12px;
+	margin: 0;
+}
+.optics .op-control select.zfttr-select { padding-right: 32px; text-overflow: ellipsis; }
+.optics :is(.op-control input.op-toggle,.op-form .cbi-value-field input)[type="checkbox"] {
+	-webkit-appearance: none !important;
+	appearance: none !important;
+	display: inline-block !important;
+	position: relative;
+	width: 44px !important;
+	height: 25px !important;
+	background: #adb9cd !important;
+	border-radius: 20px !important;
+	border: none !important;
+	box-shadow: none;
+	cursor: pointer;
+	flex-shrink: 0;
+	transition: background .16s;
+}
+.optics :is(.op-control input.op-toggle,.op-form .cbi-value-field input)[type="checkbox"]::after {
+	display: block !important;
+	position: absolute;
+	content: "" !important;
+	width: 19px;
+	height: 19px;
+	border-radius: 50%;
+	background: #fff;
+	top: 3px;
+	left: 3px;
+	box-shadow: 0 1px 3px rgba(14,23,45,.22);
+	transition: transform .16s;
+}
+.optics :is(.op-control input.op-toggle,.op-form .cbi-value-field input)[type="checkbox"]::before { display: none !important; }
+.optics :is(.op-control input.op-toggle,.op-form .cbi-value-field input)[type="checkbox"]:checked { background: var(--primary) !important; }
+.optics :is(.op-control input.op-toggle,.op-form .cbi-value-field input)[type="checkbox"]:checked::after { transform: translateX(19px); }
+.optics .op-editor .op-inside { gap: 0; padding: 0 18px; border-radius: 10px; background: var(--mist); }
+.optics .op-save { display: flex; padding-top: 16px; justify-content: flex-end; }
+.optics .op-subform > .op-note, .optics .op-editor > .op-note, .optics .op-data, .optics .op-mini { margin: 16px 0 4px; }
+.optics .op-data .zfttr-table { margin: 0; font-size: 14px; color: var(--ink); }
+.optics .op-data .zfttr-table :is(th,td) { background-color: var(--paper); text-align: left; padding: 12px; }
+.optics .op-data .zfttr-table th { color: var(--note); background-color: var(--mist); }
+.optics .op-data a { color: var(--primary-fg); }
+.optics .op-data .zfttr-btn, .optics .zpon-btn { border-radius: 8px; min-height: 34px; }
+.optics .op-data .zfttr-btn { margin: 3px 0; }
+.optics .op-form .cbi-map, .optics .op-form .cbi-section, .optics .op-form .cbi-section-node, .optics .op-form .cbi-tabcontainer {
+	margin: 0;
+	padding: 0;
+	background: transparent;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+	max-width: 100%;
+	min-width: 0;
+}
+.optics .op-form .cbi-section-node > [data-tab] { background: transparent; box-shadow: none; }
+.optics .op-form .cbi-map h2:empty, .optics .op-form .cbi-section h3:empty,
+.optics:not(.op-help) .op-form :is(.cbi-value-description,.cbi-map-descr) { display: none !important; }
+.optics .op-form .cbi-value {
+	display: grid;
+	grid-template-columns: minmax(160px,34%) minmax(0,1fr);
+	gap: 18px;
+	border-bottom: 1px solid var(--line);
+	margin: 0;
+	padding: 14px 0;
+	align-items: center;
+	background: transparent;
+	min-height: 62px;
+}
+.optics .op-form .cbi-value:last-child { border: none; }
+.optics .op-form .cbi-value-title, .optics .op-form .cbi-value-field {
+	float: none;
+	display: block;
+	min-width: 0;
+	max-width: 100%;
+	width: auto !important;
+	text-align: left;
+	padding: 0;
+	margin: 0;
+	color: var(--ink);
+	font: inherit;
+}
+.optics .op-form .cbi-value-title { font-size: 15px; font-weight: 500; }
+.optics .op-form .cbi-value-description { line-height: 1.6; margin-top: 6px; font-size: 13px; color: var(--note); display: block; padding: 0; opacity: 1; }
+.optics .op-form :is(input[type="text"],input[type="password"],select,.cbi-dropdown) {
+	background-color: var(--paper);
+	border: 1px solid var(--edge);
+	color: var(--ink);
+	border-radius: 9px;
+	min-height: 40px;
+	min-width: 0;
+	width: min(100%,380px);
+	margin: 0 !important;
+	max-width: 100% !important;
+	font-size: 14px;
+	box-shadow: none;
+}
+.optics .op-form .cbi-value-field .control-group, .optics .op-form .cbi-value-field .cbi-button-group { max-width: min(100%,380px);
+	margin: 0 !important; }
+.optics .op-form .cbi-value-field .control-group input { min-width: 0; flex: 1; }
+.optics .op-form .cbi-value-field .cbi-input-invalid { border-color: var(--failure) !important; }
+.optics .op-form ul.cbi-tabmenu {
+	display: flex;
+	gap: 5px;
+	align-items: center;
+	border: none;
+	box-shadow: none;
+	background: var(--mist);
+	padding: 5px;
+	margin: 0 0 10px;
+	border-radius: 11px;
+	overflow-x: auto;
+}
+.optics .op-form ul.cbi-tabmenu li {
+	flex: 1;
+	background: none;
+	margin: 0;
+	padding: 0;
+	border: none !important;
+	min-width: 0;
+	border-radius: 8px;
+	text-align: center;
+}
+.optics .op-form ul.cbi-tabmenu li.cbi-tab { background: var(--paper); box-shadow: 0 1px 5px rgba(38,53,110,.12); }
+.optics .op-form ul.cbi-tabmenu li a {
+	display: block;
+	color: var(--note);
+	font: inherit;
+	line-height: 1.6;
+	font-weight: 500;
+	padding: 8px 3px;
+	border: none;
+}
+.optics .op-form ul.cbi-tabmenu li.cbi-tab a { color: var(--primary-fg); font-weight: 600; }
+.optics .op-inside > .zpon-card { border: 0; box-shadow: none; padding: 0; margin: 0; min-width: 0; }
+.optics .op-inside > .zpon-card + .zpon-card { padding-top: 16px; border-top: 1px solid var(--line); }
+.optics .zpon-card-header .zpon-card-title { font-size: 15px; color: var(--ink); border: none; padding: 0; box-shadow: none; background: none; }
+.optics .zpon-table-wrap, .optics .op-inside pre { max-width: 100%; overflow: auto; }
+.optics .zpon-card-sub { color: var(--note); }
+.optics.op-diagnostics .zpon-card-header { margin-bottom: 12px; }
+.zfttr-modal .zfttr-row { color: var(--ink); overflow-wrap: anywhere; }
+.zfttr-modal .zfttr-row > label { color: var(--note); }
+.zfttr-modal .zfttr-btn-primary { color: white; border-color: var(--primary); background: var(--primary); }
+.zfttr-modal .zfttr-actions { flex-wrap: wrap; }
+
+/* Use the actual panel width, including when Argon's menu is open. */
+@container (max-width: 790px) {
+	.optics .op-surface { --pad: 19px; }
+	.optics .op-tree { --span: 22px; grid-template-columns: 138px 1fr; }
+	.optics .op-node-button { padding: 12px; gap: 9px; grid-template-columns: 37px minmax(0,1fr) auto 14px; }
+	.optics .op-node-icon { width: 37px; height: 37px; }
+	.optics .op-room { grid-column: 2; }
+	.optics .op-node-button > :is(.op-node-icon,.op-tag,.op-icon) { grid-row: 1 / span 2; }
+	.optics .op-node-button > .op-tag { grid-column: 3; }
+	.optics .op-node-button > .op-icon { grid-column: 4; }
+	.optics .op-level { grid-column: 2; grid-row: 2; margin-top: -8px; font-size: 13px; }
+	.optics .op-metrics .op-value, .optics .op-reading { font-size: 22px; }
+}
+@container (max-width: 620px) {
+	.optics .op-surface { --pad: 17px; border-radius: 13px; }
+	.optics .op-lead { display: grid; grid-template-columns: 42px minmax(0,1fr); gap: 12px; }
+	.optics .op-emblem { width: 42px; height: 42px; border-radius: 12px; }
+	.optics h2.op-heading-title { font-size: 18px; }
+	.optics .op-lead > .op-actions { grid-column: 1 / -1; justify-content: space-between; }
+	.optics .op-lead > .op-actions > .op-actions { margin-left: -7px; }
+	.optics .op-heading .op-note { font-size: 13px; }
+	.optics .op-meters, .optics .op-metrics { margin-top: 15px; padding-top: 15px; row-gap: 15px; }
+	.optics .op-metrics .op-value, .optics .op-reading { font-size: 19px; }
+	.optics .op-label, .optics .op-meter-label, .optics .op-unit { font-size: 13px; }
+	.optics .op-metrics > *, .optics .op-meter { padding: 0 9px; }
+	.optics .op-four { grid-template-columns: repeat(2,minmax(0,1fr)); }
+	.optics .op-four > :nth-child(odd) { padding-left: 0; border: none; }
+	.optics .op-steps { margin-top: 16px; padding: 14px 8px; justify-content: space-between; }
+	.optics .op-step, .optics .op-step:not(:last-child) { flex: 1; flex-direction: column; text-align: center; gap: 6px; position: relative; }
+	.optics .op-step:not(:last-child)::after { position: absolute; top: 12px; left: calc(50% + 20px); right: calc(-50% + 20px); margin: 0; }
+	.optics .op-meter-label .op-icon { display: none; }
+	.optics .op-tree { grid-template-columns: minmax(0,1fr); --span: 17px; }
+	.optics .op-master {
+		display: grid;
+		grid-template-columns: 72px minmax(0,1fr) auto;
+		gap: 0 10px;
+		padding: 14px 11px;
+		text-align: left;
+	}
+	.optics .op-hardware { width: 100%; grid-row: 1/3; }
+	.optics .op-master .op-note { grid-column: 2; }
+	.optics .op-master .op-tag { grid-column: 3; grid-row: 1/3; margin: 0; }
+	.optics .op-master::after { top: 100%; left: var(--span); width: 2px; height: 12px; background: var(--wire); }
+	.optics .op-branches { margin: 10px 0 0 var(--span); }
+	.optics .op-branch:first-child::before { display: block; top: 0; height: 100%; border-top: 0; border-radius: 0; }
+	.optics .op-branch:first-child::after { display: block; }
+	.optics .op-branch:only-child::before { height: calc(50% + 2px); border-bottom-left-radius: 14px; }
+	.optics .op-branch:only-child::after { display: none; }
+	.optics .op-web { margin: 0 4px 0 -6px; min-height: 42px; }
+	.optics .op-summary { min-height: 58px; gap: 10px; }
+	.optics .op-summary-meta, .optics .op-loss { gap: 8px; font-size: 13px; }
+	.optics .op-detail-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; padding: 12px; }
+	.optics .op-detail-grid .op-value { font-size: 15px; }
+	.optics .op-head { margin-bottom: 12px; }
+	.optics .op-form .cbi-value, .optics .op-row { grid-template-columns: minmax(0,1fr); gap: 6px; padding: 12px 0; }
+	.optics .op-row:has(.op-toggle), .optics .op-form .cbi-value:has(input[type="checkbox"]):not(:has(input[type="text"])) {
+		grid-template-columns: minmax(0,1fr) auto; gap: 10px;
+	}
+	.optics.op-help .op-form .cbi-value:has(input[type="checkbox"]) { grid-template-columns: minmax(0,1fr); }
+	.optics .op-control .zfttr-input, .optics .op-control .zfttr-select,
+	.optics .op-form :is(input[type="text"],input[type="password"],select,.cbi-dropdown),
+	.optics .op-form .cbi-value-field .control-group { max-width: 100%; width: 100%; }
+	.optics .op-save .op-button { width: 100%; min-height: 42px; }
+	.optics .op-form ul.cbi-tabmenu { gap: 1px; padding: 3px; }
+	.optics .op-form ul.cbi-tabmenu li a { font-size: 13px; padding-inline: 1px; min-height: 36px; }
+	.optics .op-data .zfttr-table :is(thead,th) { display: none; }
+	.optics .op-data .zfttr-table, .optics .op-data .zfttr-table :is(tbody,tr) { display: block; width: 100%; max-width: 100%; }
+	.optics .op-data .zfttr-table tr { border-bottom: 1px solid var(--line); padding: 8px 0; }
+	.optics .op-data .zfttr-table td { display: block; position: relative; padding: 7px 10px 7px 95px; min-height: 34px; white-space: normal; border: none; }
+	.optics .op-data .zfttr-table td::before { content: attr(data-label); position: absolute; left: 10px; width: 80px; font: 13px/1.6 sans-serif; color: var(--note); }
+}
+@container (max-width: 460px) {
+	.optics .op-button:not(.op-square) { font-size: 14px; padding: 0 12px; }
+	.optics .op-meter { display: grid; grid-template-columns: 1fr minmax(56px,.8fr) auto; gap: 14px; padding: 0; border: none; align-items: center; }
+	.optics .op-meters { grid-template-columns: minmax(0,1fr); gap: 13px; }
+	.optics .op-meter .op-reading { grid-column: 3; grid-row: 1; text-align: right; font-size: 17px; min-width: 103px; margin: 0; }
+	.optics .op-meter .op-range { grid-column: 2; grid-row: 1; margin: 0; }
+	.optics .op-caution { grid-column: 1/-1; margin: -8px 0 0; }
+	.optics .op-metrics:not(.op-four) { grid-template-columns: 1fr 1.1fr 1fr; }
+	.optics .op-metrics:not(.op-four) .op-field { padding: 0; border: none; text-align: center; }
+	.optics .op-metrics .op-value { font-size: 17px; }
+	.optics .op-metrics .op-unit { font-size: 12px; margin-left: 3px; }
+	.optics .op-master { grid-template-columns: 59px minmax(0,1fr) auto; }
+	.optics .op-node-button { grid-template-columns: minmax(0,1fr) auto 12px; padding: 12px 10px; gap: 8px; }
+	.optics .op-node-icon { display: none; }
+	.optics .op-node-button > .op-tag { grid-column: 2; }
+	.optics .op-node-button > .op-icon { grid-column: 3; }
+	.optics .op-room, .optics .op-level { grid-column: 1; }
+	.optics .op-level { margin-top: -6px; }
+	.optics .op-tag { font-size: 12px; padding: 4px 8px; gap: 5px; }
+	.optics .op-room strong { font-size: 15px; }
+	.optics .op-summary-meta { flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; }
+	.optics .op-entries .op-summary-meta { flex-direction: column-reverse; align-items: flex-end; }
+}
+@container (max-width: 355px) {
+	.optics .op-surface { --pad: 13px; }
+	.optics .op-tree { --span: 10px; }
+	.optics .op-meter { gap: 7px; grid-template-columns: auto 1fr auto; }
+	.optics .op-metrics:not(.op-four) .op-field { align-items: center; }
+	.optics .op-metrics:not(.op-four) .op-unit { margin-left: 2px; font-size: 11px; }
+	.optics .op-metrics .op-value { font-size: 15px; }
+	.optics .op-label { font-size: 12px; }
+	.optics .op-master { grid-template-columns: 45px minmax(0,1fr) auto; gap: 0 5px; }
+	.optics .op-master .op-tag { padding-inline: 6px; }
+	.optics .op-form ul.cbi-tabmenu { display: grid; grid-template-columns: 1fr 1fr; }
+	.optics .op-form ul.cbi-tabmenu li a { font-size: 14px; }
+	.optics .op-service .op-button { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.optics *, .optics *::after { animation: none !important; transition: none !important; }
+}
+
+/* Align the last column of room actions even if one room has no web UI. */
+.optics .op-branches:has(.op-web) .op-node:not(:has(.op-web)) { padding-right: 42px; }
+.optics .op-node-button .op-level { white-space: normal; overflow-wrap: anywhere; }
+.optics .op-level .op-reading-sm { white-space: nowrap; }
+.optics .op-node-button .op-tag { min-width: 74px; }
+.optics .op-form [data-tab-active="false"] { display: none; }
+.optics .op-form .cbi-value-field .cbi-checkbox { display: flex; align-items: center; gap: 5px; }
+.optics .op-form .cbi-value-field input[type="checkbox"]:disabled { opacity: .55; cursor: not-allowed; }
+.optics.op-diagnostics [data-optic="events"] .zpon-card-header > div:first-child { display: none; }
+.optics.op-diagnostics [data-optic="events"] .zpon-card-header { justify-content: flex-end; }
+.optics.op-diagnostics [data-optic="events"] .zpon-card { display: flex; flex-direction: column-reverse; gap: 14px; }
+.optics.op-diagnostics [data-optic="events"] .zpon-card-header { margin: 0; }
+.optics.op-diagnostics [data-optic="events"] .zpon-mono { font-size: 13px !important; }
+.optics.op-diagnostics [data-optic="events"] td:last-child { font-family: inherit; }
+@container (max-width:620px) {
+	.optics .op-branches:has(.op-web) .op-node:not(:has(.op-web)) { padding-right: 38px; }
+	.optics .op-node-button .op-tag { min-width: 66px; }
+	.optics.op-diagnostics [data-optic="events"] :is(table,tbody) { display: block; width: 100%; min-width: 0; }
+	.optics.op-diagnostics [data-optic="events"] thead { display: none; }
+	.optics.op-diagnostics [data-optic="events"] tr {
+		display: grid;
+		grid-template-columns: minmax(0,1fr) auto;
+		align-items: center;
+		gap: 7px;
+		padding: 13px;
+		border-bottom: 1px solid var(--line);
+	}
+	.optics.op-diagnostics [data-optic="events"] tr:last-child { border-bottom: 0; }
+	.optics.op-diagnostics [data-optic="events"] td { display: block; border: none; background: none; padding: 0; }
+	.optics.op-diagnostics [data-optic="events"] td:first-child { color: var(--note); }
+	.optics.op-diagnostics [data-optic="events"] td:last-child { grid-column: 1 / -1; font-size: 14px !important; }
+}
+@container (max-width: 380px) {
+	.optics .op-branches:has(.op-web) .op-node:not(:has(.op-web)) { padding-right: 0; }
+	.optics .op-node-button .op-level .zfttr-pill { margin-left: 0 !important; }
+	.optics .op-node-button > .op-tag { min-width: 0; }
+}
+
+/* Keep Argon's forced dark form backgrounds within the panel palette. */
+.optics .op-form .cbi-section, .optics .op-form .cbi-section-node, .optics .op-form [data-tab-title],
+.optics .op-form .cbi-value, .optics .op-form .cbi-value-field { background-color: transparent !important; }
+.optics .op-form :is(input[type="text"],input[type="password"],select,.cbi-dropdown),
+.optics .op-control :is(.zfttr-input,.zfttr-select) { background-color: var(--paper) !important; color: var(--ink) !important; }
+.optics .op-form .cbi-value-field .control-group { display: flex; align-items: center; gap: 6px; }
+.optics .op-form .cbi-value-field .control-group .cbi-button { border-radius: 8px; margin: 0; }
+.optics .op-summary { padding-right: 3px; }

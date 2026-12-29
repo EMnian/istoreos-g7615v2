@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="182" height="107" viewBox="0 0 182 107" fill="none">
+  <defs>
+    <linearGradient id="lid" x1="35" y1="22" x2="129" y2="57" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e2eafb"/><stop offset=".55" stop-color="white"/><stop offset="1" stop-color="#f6f9ff"/>
+    </linearGradient>
+    <linearGradient id="face" x1="27" y1="48" x2="120" y2="82" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9faed0"/><stop offset=".08" stop-color="#d3def4"/><stop offset=".97" stop-color="#e2e9fd"/><stop offset="1" stop-color="#bfceec"/>
+    </linearGradient>
+    <linearGradient id="side" x1="110" y1="80" x2="159" y2="41" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8396c8"/><stop offset=".15" stop-color="#abbde3"/><stop offset="1" stop-color="#c3d0ef"/>
+    </linearGradient>
+    <linearGradient id="line" x2="1" y2="0"><stop stop-color="#6377ff"/><stop offset="1" stop-color="#369bff"/></linearGradient>
+    <radialGradient id="shadow"><stop stop-color="#627bc8" stop-opacity=".38"/><stop offset="1" stop-color="#667ac2" stop-opacity="0"/></radialGradient>
+    <path id="vent" d="M0 0l14-9"/>
+  </defs>
+  <ellipse cx="89" cy="72" rx="85" ry="31" fill="url(#shadow)"/>
+  <path d="M28 62l44-34a9 9 0 0 1 8-1l76 23q9 3 2 9l-44 32q-5 4-12 2L29 71q-8-3-1-9Z" fill="#7f92c1" opacity=".22"/>
+  <path d="M25 43v19q0 5 6 7l70 20q5 2 10 0l43-31q4-3 4-8V35Z" fill="url(#side)" stroke="#7186bc" stroke-width=".9"/>
+  <path d="M25 43v18q0 5 6 7l70 20q5 2 9 .4V64Z" fill="url(#face)"/>
+  <path d="M27 54q1 3 6 4l68 19q6 2 10 0l45-32" stroke="#7f91c2" opacity=".65"/>
+  <path d="M27 55q1 3 6 4l68 19q6 2 9 0" stroke="#fff" opacity=".8"/>
+  <path d="M25 45q-1-3 4-7L70 9q5-3 11-1l72 21q9 3 3 9l-44 30q-5 3-11 1L30 49q-4-1-5-4Z" fill="url(#lid)" stroke="#94a8d5"/>
+  <path d="m31 40 40-28q4-3 10-1l71 20" stroke="white" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="m32 45 68 19q6 2 10-.5l42-28" stroke="#d8e1fa" stroke-width=".9"/>
+  <g stroke="#afbfdf" stroke-linecap="round" stroke-width="1.3">
+    <use href="#vent" x="59" y="24"/><use href="#vent" x="64" y="25.5"/><use href="#vent" x="69" y="27"/>
+    <use href="#vent" x="74" y="28.5"/><use href="#vent" x="79" y="30"/><use href="#vent" x="84" y="31.5"/>
+    <use href="#vent" x="89" y="33"/><use href="#vent" x="94" y="34.5"/><use href="#vent" x="99" y="36"/>
+    <use href="#vent" x="104" y="37.5"/><use href="#vent" x="109" y="39"/><use href="#vent" x="114" y="40.5"/>
+    <use href="#vent" x="119" y="42"/><use href="#vent" x="124" y="43.5"/>
+  </g>
+  <path d="m49 41 23 6.5" stroke="url(#line)" stroke-linecap="round" stroke-width="3.2"/>
+  <path d="m36 61 30 8.5" stroke="#778dba" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="m36 61 30 8.5" stroke="#52658e" stroke-width="3.1" stroke-linecap="round"/>
+  <g stroke="#64ffe2" stroke-width="2.2" stroke-linecap="round">
+    <path d="M38 61.5h.1m5 1.4h.1m5 1.5h.1m5 1.4h.1"/>
+  </g>
+  <g stroke="#6a81b2" stroke-width="1.6" stroke-linecap="round">
+    <path d="M122 74v-4m4 1v-4m4 1v-4m4 1v-4m4 1v-4m4 1v-4m4 1v-4"/>
+  </g>
+</svg>

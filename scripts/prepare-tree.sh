@@ -82,6 +82,7 @@ git -C "$base" show HEAD:package/istoreos-files/Makefile > "$build/package/istor
 cp -R "$project/overlay/." "$build/"
 bash "$project/scripts/prepare-kernel.sh" "$build" "$donor"
 python3 "$project/scripts/prepare-wifi.py" "$base" "$donor" "$build"
+python3 -B "$project/scripts/prepare-optics.py" "$build/package/zte"
 if [[ "$profile" == ram ]]; then
     python3 "$project/scripts/prepare-ram-dts.py" "$build/$dts/zx279133-zte-g7615v2.dts"
 else

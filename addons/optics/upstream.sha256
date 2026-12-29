@@ -1,0 +1,12 @@
+0fc0d01ada3388932f252178e4c27a6abe82f1595200a343ac9cabf13f235db2  luci-app-zte-pon/root/usr/share/luci/menu.d/luci-app-zte-pon.json
+1224d92639a6a5c8859a8e620d144668c3729d373ced615c6e192df1c2f90c24  luci-app-zte-pon/Makefile
+190fec79df790989ccccaf5f671ec963cf8dd94239c6a594130e1f0938e39d5b  luci-app-zte-fttr/Makefile
+1f4bd3d9470eaf39de30b2237a8633392657d4f5ce04fb755b82650d11eeeb52  luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/api.js
+3d907114fc0379fba1d2b520b823868356b0c792873601f966ca1c547ca2d4bd  luci-app-zte-fttr/root/usr/share/luci/menu.d/luci-app-zte-fttr.json
+4f17158ff411a51ea3620285d6f59a44e8634b8c145f8744d4f83d89310f6069  luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/config.js
+8298ddc8da014ebbc1dfb01ecfdfa34c1254256b4801f9fe98c7ffa45dda8797  luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/optical.js
+8d337ac9d1fc0c1fb5fcf6dff1b8d0cf5151156368a86272c5268b326ebec43f  luci-app-zte-pon/htdocs/luci-static/resources/zte-pon/api.js
+abe82cbd368bba4436e3253a48baf6042da2f3d0fa68d015c469f28bf88c93d0  luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/status.js
+b9a2b7cf3adee7d9630c1d279e62e0c36964b8fac4130ac1d193be711c74653f  luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/diagnostics.js
+d60fa9778a988e2c65f61dd8f3469d591fe2503c117c97be1549a78d5abf5ec6  luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/provision.js
+fb063a64a4b0ecb3feecc340c8d45242cb9ca34c9df14084e296752017a13b2f  luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
