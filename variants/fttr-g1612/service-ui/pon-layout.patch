@@ -1,0 +1,322 @@
+--- a/luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/diagnostics.js
++++ b/luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/diagnostics.js
+@@ -498,22 +498,17 @@
+ 							self.runBackupDownload(ev.currentTarget, 'backup-calib', 'zte-pon-mtd-calib.bin', _('BOSA calibration backup'));
+ 						}
+ 					}, _('Download Calibration MTD'))
+-				]),
+-				E('div', { 'class': 'zpon-backup-tile' }, [
+-					E('div', {}, [
+-						E('div', { 'class': 'zpon-backup-title' }, _('Full Diagnostic Bundle')),
+-						E('div', { 'class': 'zpon-backup-desc' }, _('Collect PON telemetry, OMCI captures, NPU status, and redacted system logs (.tar.gz).'))
+-					]),
+-					E('button', {
+-						'type': 'button',
+-						'class': 'zpon-btn zpon-btn-primary',
+-						'click': function(ev) {
+-							self.runBackupDownload(ev.currentTarget, 'collect-debug', 'zte-pon-debug.tar.gz', _('Diagnostic bundle'));
+-						}
+-					}, _('Export Debug Archive'))
+ 				])
+ 			])
+ 		]);
++
++		var download = E('button', {
++			'type': 'button',
++			'class': 'op-button op-primary',
++			'click': function(ev) {
++				self.runBackupDownload(ev.currentTarget, 'collect-debug', 'zte-pon-debug.tar.gz', _('Diagnostic bundle'));
++			}
++		}, _('Export Debug Archive'));
+ 
+ 		/* 4. Hardware Register Inspector */
+ 		this.regsPre = E('pre', { 'class': 'zpon-terminal' },
+@@ -562,7 +557,7 @@
+ 		]);
+ 
+ 		return E('div', { 'class': 'zpon-root' }, panel.diagnostics(this, {
+-			events: eventsCard, backup: backupCard, peers: peersCard, omci: omciCard, regs: regsCard
++			events: eventsCard, download: download, backup: backupCard, peers: peersCard, omci: omciCard, regs: regsCard
+ 		}));
+ 	},
+ 
+--- a/luci-app-zte-pon/htdocs/luci-static/resources/zte-pon/api.js
++++ b/luci-app-zte-pon/htdocs/luci-static/resources/zte-pon/api.js
+@@ -5,7 +5,7 @@
+ 'require ui';
+ 
+ var CSS_ID = 'zpon-stylesheet-v3-r12';
+-var CSS_HREF = L.resource('zte-pon/zte-pon.css') + '?v=optics-20261230.1';
++var CSS_HREF = L.resource('zte-pon/zte-pon.css') + '?v=pon-20261230.2';
+ 
+ var MGR_RPC_METHODS = {
+ 	'status-json': 'status_json',
+--- a/luci-app-zte-pon/htdocs/luci-static/resources/zte-pon/panel.js
++++ b/luci-app-zte-pon/htdocs/luci-static/resources/zte-pon/panel.js
+@@ -223,7 +223,7 @@
+ 		return result('暂时无法读取光口状态', 'err', '请刷新重试');
+ 	if (!enabled) {
+ 		if (tx) return result('关闭设置尚未生效', 'warn', '光口仍在发光，请在接入设置中保存并应用');
+-		return result('上行光口已关闭', 'muted', '使用网口上网时，可保持关闭');
++		return result('上行光口已关闭', 'muted', '');
+ 	}
+ 	if (!api.flagOn(d.present)) return result('未检测到光口驱动', 'err', '请查看诊断信息');
+ 	if (d.init_stage === 'disabled') return result('光口已暂停', 'warn', '请检查光口开关及维护操作');
+@@ -239,7 +239,7 @@
+ 		['业务下发', online && !noAuth ? (ready ? '已就绪' : '等待中') : '等待中',
+ 			online && !noAuth && ready ? 'ok' : 'muted']
+ 	];
+-	if (los) return result('未收到光信号', 'err', '请检查入户光纤与上行光口的连接');
++	if (los) return result('未收到光信号', 'err', '');
+ 	if (!tx) return result('光口未发光', 'warn', '请检查模块校准及光口设置');
+ 	if (mismatch) return result('序列号需要核对', 'warn', '请在接入设置中检查 SN');
+ 	if (noAuth) return result('接入认证失败', 'err',
+@@ -277,7 +277,7 @@
+ 	]);
+ }
+ 
+-function power(st, active) {
++function power(st, active, info) {
+ 	var o = st.optical || {};
+ 	var calibrated = typeof o.calibrated === 'boolean' ? o.calibrated :
+ 		o.calib_status === 'applied' || o.calib_status === 'already_calibrated';
+@@ -285,8 +285,27 @@
+ 	if (api.flagOn(o.calib_busy)) return alertLine('光模块正在校准', 'muted');
+ 	if (!calibrated || (o.ddm_valid != null && !api.flagOn(o.ddm_valid)) || o.a2_status !== 'raw')
+ 		return alertLine(calibrated ? '暂时无法读取光功率' : '光模块尚未完成校准，暂不显示读数', 'warn');
++	// Only show DDM values once the same calibration and validity checks pass.
++	if (valueOfNumber(o.vcc_v) != null) info.push(field('工作电压', reading(o.vcc_v, 2, 'V')));
++	if (api.flagOn((st.driver || {}).tx_enabled) && valueOfNumber(o.tx_bias_ma) != null)
++		info.push(field('偏置电流', reading(o.tx_bias_ma, 2, 'mA')));
+ 	return box('op-meters', [meter('rx', '接收光功率', o.rx_power_dbm), meter('tx', '发送光功率', api.flagOn((st.driver || {}).tx_enabled) ? o.tx_power_dbm : null),
+ 		meter('temp', '模块温度', o.temp_c)]);
++}
++
++// Keep the native table headings and controls. On a small screen the
++// same translated headings also label each cell of the stacked rows.
++function compactTable(card) {
++	var table = card.querySelector('.zpon-table');
++	if (!table || !table.tHead || !table.tHead.rows.length) return card;
++	var heads = table.tHead.rows[0].cells;
++	table.querySelectorAll('tbody tr').forEach(function(row) {
++		if (row.cells.length !== heads.length) return;
++		for (var i = 0; i < heads.length; i++)
++			row.cells[i].setAttribute('data-pon-title', heads[i].textContent);
++	});
++	table.classList.add('op-pon-rows');
++	return card;
+ }
+ 
+ function dashboard(view, st, enabled, mode) {
+@@ -296,11 +315,15 @@
+ 	var brief = status.note;
+ 	if (status.tone === 'ok') brief = [line === '-' ? null : line, brief].filter(Boolean).join(' · ');
+ 	var flows = (st.datapath && Array.isArray(st.datapath.candidates)) ? st.datapath.candidates : [];
++	var nets = st.netdevs || {};
++	var interfaces = (nets.pon && nets.pon.present ? 1 : 0) + (Array.isArray(nets.vlans) ? nets.vlans.length : 0);
++	var active = status.useReadings && !view.loadError;
+ 	var detail = group([
+-		fold(view, 'flow', 'nodes', '业务与 VLAN', flows.length ? flows.length + ' 条业务' : '', function() {
+-			return [view.buildFlowsCard(st), view.buildL2BridgeCard(st)];
+-		}),
+-		fold(view, 'net', 'ports', '网络接口', '', function() { return view.buildNetdevsCard(st); }),
++		fold(view, 'flow', 'nodes', '业务与 VLAN', active && flows.length ? flows.length + ' 条业务' : '', function() {
++			return [compactTable(view.buildFlowsCard(st)), view.buildL2BridgeCard(st)];
++		}, active && flows.length > 0),
++		fold(view, 'net', 'ports', '网络接口', active && interfaces ? interfaces + ' 个接口' : '',
++			function() { return compactTable(view.buildNetdevsCard(st)); }, active && interfaces > 0),
+ 		fold(view, 'optical', 'pulse', '光模块详情', (st.optical || {}).chip, function() { return view.buildOpticalCard(st); }),
+ 		fold(view, 'hardware', 'chip', '设备信息与统计', line === '-' ? '' : line, function() {
+ 			return [view.buildHeroCard(st), view.buildTelemetryGrid(st)];
+@@ -310,19 +333,28 @@
+ 		controls(view, function() { return view.refreshView(); }),
+ 		jump('接入设置', 'config', 'settings', 'op-primary')
+ 	]);
++	var info = [];
++	if (active && status.tone === 'ok' && valueOfNumber(d.onu_id) != null)
++		info.push(field('ONU ID', String(d.onu_id)));
++	if (active && (st.optical || {}).chip) info.push(field('光模块', st.optical.chip));
+ 	var top = box('op-surface op-hero', [
+ 		summary('link', status.title, status.tone, brief, tools),
+ 		status.steps.length && !view.loadError ? connection(status.steps) : null,
+-		power(st, status.useReadings)
+-	]);
+-	var rows = [top];
++		power(st, status.useReadings, info)
++	]);
++	var rows = [info.length > 1 ? box('op-pon-layout', [
++		top, box('op-surface op-pon-info', [
++			cardTitle('接入参数'), box('op-pon-facts', info)
++		])
++	]) : top];
+ 	if (view.loadError) {
+ 		rows.push(fold(view, 'error', 'info', '读取错误', '', el('pre', 'op-error', String(view.loadError))));
+ 		// Never present a cached sample as live, or attach actions to a stale link.
+ 		return stack('pon', rows);
+ 	}
++	var light = api.flagOn(d.tx_enabled) ? '发光中' : [false, 0, '0', 'false'].indexOf(d.tx_enabled) >= 0 ? '未发光' : '';
+ 	return stack('pon', rows.concat(view.buildFirewallDiagBanners(st, flows), [detail, group([
+-		fold(view, 'service', 'tool', '光口维护', '', function() {
++		fold(view, 'service', 'tool', '光口维护', light, function() {
+ 			return box('op-service', [
+ 				action('应用设置', 'check', function() { view.runAction('apply', '应用设置', '重新应用光口设置，可能短暂中断光纤连接。继续吗？'); }),
+ 				action('重新注册', 'refresh', function() { view.runAction('register', '重新注册', '重新注册会短暂断开光纤连接。继续吗？'); }),
+@@ -357,9 +389,12 @@
+ function diagnostics(view, cards) {
+ 	return stack('diagnostics', [
+ 		view.loadError && alertLine('部分数据读取失败。' + view.loadError, 'warn'),
++		box('op-surface op-export', [box('op-emblem op-muted', icon('file')),
++			box('op-heading', [el('h3', 'op-title', '诊断包'), box('op-note', '下载 .tar.gz 文件，分享前请检查是否包含设备标识或个人信息。')]),
++			cards.download]),
++		group([fold(view, 'events', 'file', '运行日志', view.eventsData.length + ' 条', cards.events, true)]),
+ 		group([
+-			fold(view, 'events', 'file', '运行日志', view.eventsData.length + ' 条', cards.events, true),
+-			fold(view, 'backup', 'box', '备份与导出', '', cards.backup),
++			fold(view, 'backup', 'box', '出厂参数与校准备份', '', cards.backup),
+ 			fold(view, 'peers', 'nodes', '同一光口的设备', '', cards.peers),
+ 			fold(view, 'omci', 'pulse', 'OMCI 抓包', '', cards.omci),
+ 			fold(view, 'regs', 'chip', '硬件寄存器', '', cards.regs)
+--- a/luci-app-zte-pon/htdocs/luci-static/resources/zte-pon/zte-pon.css
++++ b/luci-app-zte-pon/htdocs/luci-static/resources/zte-pon/zte-pon.css
+@@ -1750,3 +1750,141 @@
+ .optics .op-form .cbi-value-field .control-group { display: flex; align-items: center; gap: 6px; }
+ .optics .op-form .cbi-value-field .control-group .cbi-button { border-radius: 8px; margin: 0; }
+ .optics .op-summary { padding-right: 3px; }
++
++/* Match the FTTR column even when Argon's side menu changes the available width. */
++body[data-page^="admin-network-zte-pon-"] #tabmenu,
++body[data-page^="admin-network-zte-pon-"] #view > .cbi-page-actions,
++.zpon-root {
++	width: 100%;
++	max-width: 1200px;
++	min-width: 0;
++	margin-inline: auto;
++	box-sizing: border-box;
++}
++.optics:is(.op-pon,.op-config,.op-diagnostics) {
++	--pad: 22px;
++	--zpon-accent-soft: var(--primary-wash);
++	--zpon-text-muted: var(--note);
++	--zpon-border: var(--line);
++	gap: 16px;
++}
++.optics .op-surface { border-radius: 14px; }
++.optics .op-summary { min-height: 58px; }
++.optics .op-head { margin-bottom: 16px; }
++.optics .op-emblem { width: 44px; height: 44px; border-radius: 12px; }
++.optics .op-emblem .op-icon { width: 23px; height: 23px; }
++.optics h2.op-heading-title { font-size: 19px; }
++.optics .op-heading .op-note { font-size: 13px; }
++.optics .op-pon-layout {
++	display: grid;
++	grid-template-columns: minmax(0,1fr) minmax(244px,26%);
++	gap: 16px;
++}
++.optics .op-pon-info { display: flex; flex-direction: column; padding-block: 19px 10px; }
++.optics .op-pon-info .op-head { margin-bottom: 7px; }
++.optics .op-pon-facts { display: grid; flex: 1; grid-auto-rows: 1fr; }
++.optics .op-pon-facts .op-field {
++	display: flex;
++	flex-direction: row;
++	justify-content: space-between;
++	align-items: center;
++	gap: 12px;
++	padding: 9px 0;
++	min-width: 0;
++}
++.optics .op-pon-facts .op-field + .op-field { border-top: 1px solid var(--line); }
++.optics .op-pon-facts .op-label { color: var(--note); font-size: 14px; }
++.optics .op-pon-facts .op-value { font-size: 15px; text-align: right; margin: 0; }
++.optics .op-pon-facts .op-unit { font-size: 13px; }
++.optics .op-steps { margin-top: 18px; padding-block: 15px; }
++.optics .op-meters { margin-top: 17px; padding-top: 16px; }
++.optics .op-reading { font-size: 23px; }
++.optics .op-form .cbi-value { padding-block: 11px; }
++.optics .op-form .cbi-value-title { font-weight: 550; }
++.optics .op-export { display: flex; gap: 14px; align-items: center; }
++.optics .op-export .op-emblem { background: var(--primary-wash); color: var(--primary-fg); }
++.optics .op-export .op-note { margin-top: 4px; }
++.optics .op-inside .zpon-table-wrap { border-radius: 11px; }
++.optics .op-inside .zpon-table th { font-size: 12px; }
++.optics .op-inside .zpon-table tbody tr:not(:hover) { background: transparent; }
++.optics .op-inside .zpon-table tbody tr:hover { background: var(--mist); }
++.optics .op-inside .zpon-card { background: transparent; }
++.optics .op-inside .zpon-table td { color: var(--ink); }
++.optics .op-inside .zpon-hint { color: var(--note); background: var(--mist); border-color: var(--line); }
++.optics .op-inside .zpon-btn { border-radius: 9px; }
++.optics .op-inside .zpon-backup-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
++.optics .op-inside .zpon-backup-tile { min-width: 0; }
++@container (max-width: 880px) {
++	.optics .op-pon-layout { grid-template-columns: minmax(0,1fr); }
++	.optics .op-pon-info { padding: 14px var(--pad); }
++	.optics .op-pon-info .op-head { margin-bottom: 10px; }
++	.optics .op-pon-facts { grid-template-columns: repeat(auto-fit,minmax(min(135px,100%),1fr)); gap: 10px; }
++	.optics .op-pon-facts .op-field {
++		display: block;
++		padding: 10px;
++		background: var(--mist);
++		border-radius: 10px;
++	}
++	.optics .op-pon-facts .op-field + .op-field { border-top: 0; }
++	.optics .op-pon-facts .op-label { font-size: 13px; }
++	.optics .op-pon-facts .op-value { margin-top: 3px; text-align: left; }
++}
++@container (max-width: 620px) {
++	.optics .op-pon-facts { grid-template-columns: repeat(2,minmax(0,1fr)); }
++	.optics .op-pon-facts .op-field:last-child:nth-child(odd) { grid-column: 1/-1; }
++	.optics .op-form .cbi-value { padding-block: 12px; }
++	.optics .op-inside .zpon-backup-grid { grid-template-columns: minmax(0,1fr); }
++	.optics .op-export { display: grid; grid-template-columns: 44px minmax(0,1fr); gap: 12px; }
++	.optics .op-export .op-button { grid-column: 1/-1; }
++	.optics h2.op-heading-title { font-size: 18px; }
++	.optics .op-steps { margin-top: 14px; padding-block: 12px; }
++	.optics .op-reading { font-size: 19px; }
++}
++@media (max-width: 640px) {
++	body[data-page^="admin-network-zte-pon-"] #tabmenu .tabs {
++		display: grid;
++		grid-template-columns: repeat(auto-fit,minmax(78px,1fr));
++		padding-inline: 4px;
++	}
++	body[data-page^="admin-network-zte-pon-"] #tabmenu .tabs li { text-align: center; }
++	body[data-page^="admin-network-zte-pon-"] #tabmenu .tabs li a { display: block; padding-inline: 0; white-space: normal; }
++}
++/* Show all VLAN controls and link counters without a horizontal swipe. */
++@container (max-width: 940px) {
++	.optics.op-pon :is(.op-pon-rows,.op-pon-rows tbody) { display: block; width: 100%; min-width: 0; }
++	.optics.op-pon .op-pon-rows thead {
++		position: absolute;
++		width: 1px;
++		height: 1px;
++		overflow: hidden;
++		clip-path: inset(50%);
++	}
++	.optics.op-pon .op-pon-rows tr {
++		display: grid;
++		grid-template-columns: repeat(3,minmax(0,1fr));
++		gap: 12px;
++		padding: 14px;
++	}
++	.optics.op-pon .op-pon-rows tr + tr { border-top: 1px solid var(--line); }
++	.optics.op-pon .op-pon-rows td[data-pon-title] {
++		display: block;
++		white-space: normal;
++		padding: 0;
++		border: none;
++		background: none;
++		overflow-wrap: anywhere;
++	}
++	.optics.op-pon .op-pon-rows td[data-pon-title]::before {
++		content: attr(data-pon-title);
++		display: block;
++		margin-bottom: 3px;
++		color: var(--note);
++		font: 12px/1.5 sans-serif;
++	}
++	.optics.op-pon .op-pon-rows td:has(.zpon-bind-cell) { grid-column: 1/-1; }
++	.optics.op-pon .op-pon-rows .zpon-bind-cell { gap: 8px; }
++	.optics.op-pon .op-pon-rows .zpon-btn { min-height: 38px; max-width: 100%; white-space: normal; }
++}
++@container (max-width: 530px) {
++	.optics.op-pon .op-pon-rows tr { grid-template-columns: repeat(2,minmax(0,1fr)); }
++}

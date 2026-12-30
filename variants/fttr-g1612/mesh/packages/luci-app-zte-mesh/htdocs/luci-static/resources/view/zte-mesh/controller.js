@@ -1,5 +1,5 @@
 'use strict';
-'require view';
+'require baseclass';
 'require rpc';
 'require ui';
 
@@ -18,12 +18,6 @@ function note(message, error) {
 	ui.addNotification(null, E('p', {}, [message]), error ? 'danger' : 'info');
 }
 
-function button(label, action, disabled, readOnlyAction) {
-	disabled = disabled || (!readOnlyAction && !L.hasViewPermission());
-	return E('button', { type: 'button', 'class': 'cbi-button cbi-button-action',
-		disabled: disabled ? 'disabled' : null, click: ui.createHandlerFn(null, action) }, [label]);
-}
-
 function bandName(p) {
 	return p.band === '2g' ? '2.4 GHz' : p.band === '5g' ? '5 GHz' : p.device;
 }
@@ -37,13 +31,23 @@ function plainCheck(value) {
 	return value;
 }
 
-function renderPanel(s, panel, keepOpen) {
-	var more = E('details', { style: 'margin-top:1em;overflow-wrap:anywhere' }, [
-		E('summary', { style: 'cursor:pointer;padding:.6em 0' }, ['高级设置'])
+function renderPanel(s, panel, keepOpen, writable, icon) {
+	function button(label, action, disabled, readOnlyAction, accessibleName) {
+		disabled = disabled || (!readOnlyAction && !writable);
+		return E('button', { type: 'button', 'class': 'op-button ' + (label === '刷新' || label === '关闭控制器' ? '' : 'op-primary'),
+			'aria-label': accessibleName || null, disabled: disabled ? 'disabled' : null,
+			click: ui.createHandlerFn(null, action) }, [label]);
+	}
+
+	var more = E('details', { 'class': 'op-radio-more' }, [
+		E('summary', {}, ['高级设置'])
 	]);
 	if (keepOpen) more.open = true;
 	function refresh() {
-		return status().then(function(data) { renderPanel(data, panel, more.open); });
+		return status().then(function(data) {
+			if (!data || typeof data.enabled !== 'boolean') throw new Error('mesh status');
+			renderPanel(data, panel, more.open, writable && L.hasViewPermission(), icon);
+		}).catch(function() { note('刷新失败，保留上次的无线状态。', true); });
 	}
 
 	function run(job, msg) {
@@ -64,31 +68,40 @@ function renderPanel(s, panel, keepOpen) {
 	});
 	var moves = usable.length ? (s.moves || []) : [];
 	var body = [
-		E('h2', {}, ['FTTR 无线管理']),
-		E('p', {}, [!s.enabled ? '先启用控制器，查找可以同步 Wi-Fi 的从猫。启用后不会自动发送密码。' :
-			!ready ? '正在启动，请稍后刷新。' :
-			!usable.length ? '尚未发现可以同步的从猫。请确认室内光纤已接好、从猫已通电，再点刷新。' :
-			'已找到 ' + usable.length + ' 台可尝试同步的设备。请核对名称和地址，确认是你要设置的从猫。']),
-		E('p', {}, [button(s.enabled ? '关闭控制器' : '启用控制器', function() {
-			return run(enable(!s.enabled), s.enabled ? '控制器已关闭。' : '已请求启动，请稍后刷新。');
-		}), ' ', button('刷新', refresh, false, true)])
+		E('div', { 'class': 'op-head' }, [
+			E('h3', { 'class': 'op-title' }, ['无线管理']),
+			E('span', { 'class': 'op-tag ' + (ready ? 'op-ok' : 'op-muted') },
+				[ready ? '控制器已就绪' : s.enabled ? '启动中' : '未启用'])
+		])
 	];
-	if (s.enabled && s.remaining)
-		body.push(E('p', {}, ['等待从猫接收配置。上次刷新时还剩 ' + s.remaining + ' 秒。', button('结束窗口', function() {
-			return run(cancelSync(), '同步窗口已关闭。');
-		})]));
-	if (ready && !usable.length)
-		body.push(E('p', {}, ['在「FTTR 全光组网」能看到从猫，但这里一直没有？这台从猫可能需要单独设置 Wi-Fi。']));
+	function notice(title, hint) {
+		var items = [];
+		if (icon) items.push(E('span', { 'class': 'op-radio-icon' }, [icon('wifi')]));
+		items.push(E('div', {}, [E('strong', {}, [title]), E('p', {}, [hint])]));
+		body.push(E('div', { 'class': 'op-radio-notice' }, items));
+	}
 
-	if (usable.length && !profiles.length)
-		body.push(E('p', {}, ['请先在主机上开启带密码的家庭 Wi-Fi，再刷新本页。隐藏、隔离或访客网络不能同步。']));
+	if (s.enabled && s.remaining)
+		body.push(E('div', { 'class': 'op-radio-window' }, [
+			E('span', {}, ['等待从猫接收配置，上次刷新时还剩 ' + s.remaining + ' 秒。']),
+			button('结束窗口', function() { return run(cancelSync(), '同步窗口已关闭。'); })
+		]));
+	if (!s.enabled)
+		notice('启用控制器可查找从猫', '只有确认同步后，从猫才能获取 Wi-Fi 名称和密码。');
+	else if (!ready)
+		notice('控制器正在启动', '请稍后刷新，查看可同步的从猫。');
+	else if (!usable.length)
+		notice('暂未发现可同步 Wi-Fi 的从猫', '请确认从猫支持 EasyMesh，或在从猫上单独设置 Wi-Fi。');
+	else if (!profiles.length)
+		notice('请先在主机上开启带密码的家庭 Wi-Fi', '开启后请刷新。隐藏、隔离或访客网络不能同步。');
+
 	if (usable.length && profiles.length) {
 		var twoOnly = profiles.filter(function(p) { return p.band === '2g'; });
 		var fiveOnly = profiles.filter(function(p) { return p.band === '5g'; });
 		var preset = profiles.length === 2 && twoOnly.length === 1 && fiveOnly.length === 1 &&
 			twoOnly[0].id !== fiveOnly[0].id &&
 			(twoOnly[0].ssid !== fiveOnly[0].ssid || twoOnly[0].encryption === fiveOnly[0].encryption);
-		var picker = function(band) {
+		var picker = function(band, target) {
 			var opts = [E('option', { value: '' }, ['不同步这个频段'])];
 			profiles.forEach(function(ap) {
 				var duplicate = profiles.some(function(other) {
@@ -98,25 +111,27 @@ function renderPanel(s, panel, keepOpen) {
 				opts.push(E('option', { value: ap.id }, [ap.ssid + ' · ' + source + (duplicate ? ' · ' + ap.id : '')]));
 			});
 			var field = E('select', { 'class': 'cbi-input-select',
-				disabled: !L.hasViewPermission() || s.remaining ? 'disabled' : null,
-				style: 'box-sizing:border-box;max-width:calc(100% - 6px)' }, opts);
+				'aria-label': target + ' 同步使用的主机 Wi-Fi',
+				disabled: !writable || s.remaining ? 'disabled' : null }, opts);
 			field.value = preset ? band[0].id : '';
 			return field;
 		};
-		var two = picker(twoOnly), five = picker(fiveOnly);
+		var two = picker(twoOnly, '2.4 GHz'), five = picker(fiveOnly, '5 GHz');
 		if (!s.remaining) {
-			body.push(E('h3', {}, ['1. 选择要同步的主机 Wi-Fi']));
-			body.push(E('p', {}, [preset ? '已按主机的两个频段选好，确认下方名称即可。' :
-				'确认同步后，允许从猫读取所选 Wi-Fi 的名称和密码。没选的频段不会同步。']));
+			body.push(E('div', { 'class': 'op-radio-bands' }, [
+				E('label', {}, ['2.4 GHz', two]),
+				E('label', {}, ['5 GHz', five])
+			]));
+			if (!preset)
+				body.push(E('p', { 'class': 'op-radio-hint' }, ['选择主机 Wi-Fi，未选择的频段不会同步。']));
 			if (profiles.length === 1)
-				body.push(E('p', {}, [button('两个频段用同一 Wi-Fi', function() {
+				body.push(E('div', { 'class': 'op-radio-copy' }, [button('两个频段用同一 Wi-Fi', function() {
 					two.value = five.value = profiles[0].id;
-				}, !!s.remaining)]));
-			body.push(E('p', {}, [E('label', {}, ['2.4 GHz　', two])]), E('p', {}, [E('label', {}, ['5 GHz　', five])]));
-			body.push(E('h3', {}, ['2. 选择从猫并确认']));
+				})]));
 		} else {
-			body.push(E('h3', {}, ['本轮同步进度']));
+			body.push(E('h4', {}, ['本轮同步进度']));
 		}
+		var peers = E('div', { 'class': 'op-radio-peers' });
 		usable.forEach(function(n) {
 			var model = (n.model && !/^(IEEE )?1905\.1( Device)?$/.test(n.model)) ? n.model : '从猫';
 			var push = button('同步 Wi-Fi', function() {
@@ -132,16 +147,26 @@ function renderPanel(s, panel, keepOpen) {
 					'5 GHz　' + (b ? b.ssid + ' · ' + b.encryption : '不同步') + '\n确认继续？'))
 					return run(sync(n.id, a ? a.id : '', b ? b.id : '', a ? a.ssid : '', b ? b.ssid : '', true),
 						'已请求同步。请稍后刷新，再用手机连接从猫试试能否上网。');
-			}, !!s.remaining);
-			var row = [
-				E('strong', {}, [model]), E('br'), n.id, E('br'), push
-			];
-			if (plainCheck(n.check2)) row.push(E('br'), '2.4 GHz　' + plainCheck(n.check2));
-			if (plainCheck(n.check5)) row.push(E('br'), '5 GHz　' + plainCheck(n.check5));
-			body.push(E('p', { style: 'overflow-wrap:anywhere;line-height:1.8' }, row));
+			}, !!s.remaining, false, '同步 Wi-Fi 到' + model + ' ' + n.id);
+			var identity = E('div', { 'class': 'op-radio-id' }, [
+				E('strong', {}, [model]), E('span', {}, [n.id])
+			]);
+			var row = [identity, push];
+			[['2.4 GHz', n.check2], ['5 GHz', n.check5]].forEach(function(check) {
+				var result = plainCheck(check[1]);
+				if (result) row.push(E('p', {}, [check[0] + '　' + result]));
+			});
+			peers.appendChild(E('div', { 'class': 'op-radio-peer' }, row));
 		});
-		body.push(E('p', {}, ['同步后请刷新，再连接从猫测试上网。名称一致也要确认密码能用。']));
+		body.push(peers);
 	}
+
+	var actions = E('div', { 'class': 'op-wireless-actions' }, [
+		button('刷新', refresh, false, true),
+		button(s.enabled ? '关闭控制器' : '启用控制器', function() {
+			return run(enable(!s.enabled), s.enabled ? '控制器已关闭。' : '已请求启动，请稍后刷新。');
+		})
+	]);
 
 	if (s.enabled) {
 		var extra = [
@@ -198,19 +223,18 @@ function renderPanel(s, panel, keepOpen) {
 			});
 		}
 		extra.forEach(function(item) { more.appendChild(item); });
-		body.push(more);
 	}
+	body.push(E('div', { 'class': 'op-radio-tools' }, s.enabled ? [more, actions] : [actions]));
 	panel.replaceChildren.apply(panel, body);
 }
 
-return view.extend({
+// A LuCI view clears #view on construction. As a shared module this must
+// render only its own subtree inside FTTR settings.
+return baseclass.extend({
 	load: function() { return status(); },
-	render: function(s) {
-		var panel = E('div', { 'class': 'cbi-map' });
-		renderPanel(s, panel);
+	render: function(s, canWrite, icon) {
+		var panel = E('div', { 'class': 'op-radio-panel' });
+		renderPanel(s, panel, false, canWrite === true && L.hasViewPermission(), icon);
 		return panel;
-	},
-	handleSaveApply: null,
-	handleSave: null,
-	handleReset: null
+	}
 });

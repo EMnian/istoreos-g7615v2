@@ -45,8 +45,14 @@ for(const [key,route,module,menu,view] of [
     const menuPath=join(packages, mounted?'usr/share/luci/menu.d/luci-app-'+key+'.json':menu);
     if(!mounted&&!existsSync(menuPath)) continue;
     const entry=JSON.parse(readFileSync(menuPath,'utf8'))[route];
-    assert.equal(entry?.action?.type,'view',menuPath);
-    assert.equal(entry.action.path,module,menuPath);
+    if(key==='zte-mesh') {
+        assert.equal(entry.title,undefined);
+        assert.deepEqual(entry.action,{type:'alias',path:'admin/network/zte-fttr/provision'});
+        assert.deepEqual(entry.depends.acl,['luci-app-zte-mesh']);
+    } else {
+        assert.equal(entry?.action?.type,'view',menuPath);
+        assert.equal(entry.action.path,module,menuPath);
+    }
     assert(existsSync(join(packages, mounted?'www/luci-static/resources/view/'+module+'.js':view)),module);
     if(key==='zte-fttr-dhcp') menus.fttr.push(entry);
     checkedDestinations.push(route);
@@ -93,6 +99,13 @@ function dashboard() {
             omci_diag:{issue:'veip', failed:true, finished:true, recovery_count:2, mib_complete:true, mib_received:403, mib_total:403,
                 veip_profile:'applied', veip_readback:'mismatch', veip_stage:'read_rows', check_ok:5, check_total:5, guard:true, uni_count:2, veip:true}});
     }
+    if(current==='tewa') {
+        Object.assign(d.upstream_pon,{ethernet_wan:true,speed_mbps:2500});
+        Object.assign(d.olt,{online_count:1,bip_recent:0,bip_span_s:59,tx_dbm:-2.46});
+        d.onus=[{...room(0,'','TEWA-272G',2.5,0),web:{},olt_rx_dbm:null,uptime_s:278,losses_60s:0,timeouts_60s:0,
+            unis:[1,2,3,4].map(port=>({port,link:false,observed_age_s:2})),
+            omci_diag:{finished:true,mib_complete:true,uni_count:4,mib_received:410,mib_total:410,issue:'none',veip_profile:'off'}}];
+    }
     if(current==='alias') d.onus[0].whitelisted=false;
     if(current==='preserve') {
         Object.assign(d.config, preservedConfig);
@@ -129,6 +142,13 @@ function pon() {
     if(current==='los') {d.driver.rx_los='1';d.driver.ds_synced=false;d.optical.rx_power_dbm=null;}
     if(current==='auth') d.pond.authentication_status=3;
     if(current==='wait') { d.driver.service_ready='0'; d.pond.backend_state='waiting'; }
+    if(current==='provisioned') {
+        d.netdevs.pon={name:'pon',present:true,operstate:'up',carrier:1,rx_bytes:23415142,tx_bytes:23823943,rx_packets:12340,tx_packets:12358};
+        d.datapath.candidates=[{uni_vid:46,ani_vid:46,vlan_id:46,alloc_id:409,gem_id:297,aes_enable:true,pbit_mask:255}];
+        d.optical.tx_bias_ma=18.2;
+    }
+    if(current==='calibrating') d.optical.calib_busy=true;
+    if(current==='invalid-ddm') d.optical.ddm_valid=false;
     if(current==='uncal') d.optical.calibrated=false;
     if(current==='mismatch') d.sn_info.invalid=true;
     if(current==='epon') {d.driver.mode='10gepon_asym';d.driver.onu_state_num=null;d.driver.onu_state='EPON_LINK_UP';d.pond.protocol='oam';}
@@ -157,6 +177,16 @@ function rpc(msg) {
         data={meter:'on',inbound:4,outbound:5,requests:7,filter:'off',hostname:'PRIVATE'};
     } else if(object==='luci.zte_mesh' && method==='get_dashboard') {
         data={enabled:true,ready:true,nodes:[{agent:true,ssid:'PRIVATE'}]};
+        if(current.startsWith('radio-')) data={enabled:true,ready:true,
+            nodes:[{agent:true,direct:true,id:'02:00:00:00:00:20',model:'演示从猫'}],
+            profiles:[{id:'r1',ssid:'Home',band:'2g',encryption:'psk2'},{id:'r2',ssid:'Home',band:'5g',encryption:'psk2'}]};
+        if(current==='radio-many') {
+            data.nodes.push({agent:true,direct:true,id:'02:00:00:00:00:21',model:'LongDeviceName'.repeat(4),
+                check2:'新报告中名称一致',check5:'已发送，待新报告'});
+            data.profiles[0].ssid='X'.repeat(32);
+        }
+    } else if(object==='luci.zte_mesh') {
+        writes.push([method,args]);
     } else if(object==='luci.zte-pon') {
         const outputs={status_json:pon(),bind_context:{ok:true,pon_dev:'pon',wan:{exists:true,device:'eth0',proto:'dhcp'},firewall_wan_zone_exists:true},
             events,peers_json:{peers:[]},capture_omci_json:{total_captured:0,count:0,frames:[]},l2br_json:{}};
@@ -169,7 +199,10 @@ function rpc(msg) {
             ge_ports:'4',operator_id:'CTC',epon_auth_mode:'auto',enh_sec_mode:'auto',mgmt_vlan:'auto'}}:{}};
         else if(method==='changes') data={changes:{}};
         else writes.push([method,args]);
-    } else if(object==='session'&&method==='access') data={access:true};
+    } else if(object==='session'&&method==='access') {
+        data={access:!(current==='radio-readonly' && args.object==='luci-app-zte-mesh' && args.function==='write') &&
+            !(current==='radio-denied' && args.object==='luci.zte_mesh')};
+    }
     else if(object==='file'&&method==='list') data={entries:[]};
     else if(method==='dump') data={interface:[]};
     return result([0,data]);
@@ -196,7 +229,7 @@ function html(name,dark) {
 }
 const types={'.js':'text/javascript; charset=utf-8','.css':'text/css','.svg':'image/svg+xml','.woff':'font/woff','.woff2':'font/woff2','.ttf':'font/ttf','.png':'image/png'};
 const server=createServer(async(req,res)=>{
-    const path=new URL(req.url,'http://127.0.0.1').pathname;
+    const { pathname:path, searchParams }=new URL(req.url,'http://127.0.0.1');
     const serve=(mime,text)=>{res.writeHead(200,{'content-type':mime,'cache-control':'no-store'});res.end(text);};
     if(path.startsWith('/ubus/')&&req.method==='POST') {
         let str=''; for await(const chunk of req)str+=chunk;
@@ -204,9 +237,9 @@ const server=createServer(async(req,res)=>{
         return serve('application/json',JSON.stringify(Array.isArray(r)?r.map(rpc):rpc(r)));
     }
     if(path==='/translation.js') return serve(types['.js'],'window.TR='+JSON.stringify(translation));
-    if(Object.hasOwn(pages,path.slice(1))) return serve('text/html',html(path.slice(1),req.url.endsWith('?dark')));
+    if(Object.hasOwn(pages,path.slice(1))) return serve('text/html',html(path.slice(1),searchParams.has('dark')));
     if(/^\/luci-static\/[a-zA-Z0-9./_-]+$/.test(path)&&types[extname(path)]) {
-        const m=path.match(/\/(zte-pon|zte-fttr)\//);
+        const m=path.match(/\/(zte-pon|zte-fttr|zte-mesh)\//);
         const file = m ? join(packages,mounted?'www':'luci-app-'+m[1]+'/htdocs',path) : join(base,'www',path);
         if(existsSync(file)) return serve(types[extname(path)],readFileSync(file));
     }
@@ -276,7 +309,8 @@ async function size(width) {
 async function page(name,width=1096,scenario='normal',dark=false) {
     await size(width);
     current=scenario;
-    const href=url+'/'+name+(dark?'?dark':'');
+    const wireless=scenario==='radio-edit';
+    const href=url+'/'+name+(wireless?'?integrated'+(dark?'&dark':'')+'#wireless':dark?'?dark':'');
     await send('Page.navigate',{url:href});
     await until('location.href==='+JSON.stringify(href)+'&&document.readyState==="complete" && typeof window.page !== "undefined" && !!document.querySelector(".optics")',4000);
     await until('getComputedStyle(document.querySelector(".optics")).display==="grid"');
@@ -284,7 +318,8 @@ async function page(name,width=1096,scenario='normal',dark=false) {
     await delay(100);
 }
 async function shot(name) {
-    const [width,height]=await evaluate('[innerWidth,Math.ceil(document.querySelector("#view").getBoundingClientRect().bottom+20)]');
+    // The #wireless deep link scrolls before the screenshot. CDP clips from the document origin.
+    const [width,height]=await evaluate('[innerWidth,Math.ceil(document.querySelector("#view").getBoundingClientRect().bottom+scrollY+20)]');
     const snap=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width,height:Math.min(height,2400),scale:1}});
     writeFileSync(join(out,name+'.png'),Buffer.from(snap.data,'base64'));
 }
@@ -324,22 +359,47 @@ try {
         await click(button('refresh'));
         await until('document.querySelector(".op-heading-title")?.textContent==='+JSON.stringify(key));
     };
-    const defaultSettings = async () => {
-        const visibleControls = await evaluate('Array.from(document.querySelectorAll(".optics input,.optics select,.optics button,.optics textarea")).filter(e=>e.checkVisibility()).map(e=>e.id||e.dataset.opKey||e.innerText)');
-        assert.deepEqual(visibleControls,['g7615-opt-service','global-save']);
-        assert.equal(await count('.optics details[open]'),0);
-        assert.match(await read('.optics'),/启用 FTTR/);
-        assert.match(await read(button('global-save')), /保存/);
-        for(const key of ['network','special']) {
+    const common = ['service','bridge','approval','hairpin','hardware'].map(id=>'g7615-opt-'+id).concat('global-save');
+    const defaultSettings = async (restricted=false) => {
+        const controls = await evaluate('Array.from(document.querySelectorAll("[data-opt-form=global] :is(input,select,button,textarea)")).filter(e=>e.checkVisibility()).map(e=>e.id||e.dataset.opKey)');
+        assert.deepEqual(controls,common);
+        assert.equal(await count('.optics details[open]'),restricted?1:0);
+        assert.equal(await evaluate(openedFold('rooms')),restricted);
+        for(const key of ['network','rooms','loid','mgmt']) {
             assert.equal(await count('details[data-optic='+key+']'),1);
             assert(await evaluate(visible('details[data-optic='+key+']>summary')));
         }
-        for(const id of ['bridge','hardware','approval','dba','iptv','hairpin','optical-fix']) {
+        for(const id of ['dba','iptv','optical-fix']) {
             assert.equal(await count('[data-optic=network] #g7615-opt-'+id),1);
             assert.equal(await evaluate(visible('#g7615-opt-'+id)),false);
         }
-        for(const key of ['rooms','loid','mgmt'])
-            assert.equal(await count('[data-optic=special] details[data-optic='+key+']'),1);
+    };
+    // Exercise the layout with the real Argon stylesheet. Discovery must
+    // only change the wireless card, never reflow the page into two columns.
+    const settingsWidths=[320,390,520,640,720,855,1050,1440,2582];
+    const checkSettings = async (w,hasPeer) => {
+        await size(w);
+        await checkWidth('stacked FTTR settings '+w);
+        const boxes=await evaluate(`['#tabmenu','.op-basic','#wireless','.op-access',
+            '#wireless .op-title','#wireless .op-tag','#wireless summary','.op-wireless-actions',
+            '#wireless label:first-child select','#wireless label:last-child select']
+            .map(q=>document.querySelector(q)?.getBoundingClientRect().toJSON()||null)`);
+        const [tabs,basic,wireless,access,title,tag,more,actions,two,five]=boxes;
+        const aligned=(a,b)=>Math.abs(a.left-b.left)<1 && Math.abs(a.right-b.right)<1;
+        assert(basic.width<=860 && [tabs,wireless,access].every(box=>aligned(basic,box)),
+            'Tabs and settings must stay aligned at '+w);
+        for (const [a,b] of [[basic,wireless],[wireless,access]]) {
+            const gap=b.top-a.bottom;
+            assert(gap>=16 && gap<=24,'Expected successive settings cards at '+w+', got gap '+gap);
+        }
+        assert(title.right<=tag.left || title.bottom<=tag.top);
+        assert(more.right+8<=actions.left || more.bottom<=actions.top);
+        if(hasPeer) {
+            assert(two && five && aligned(two,five) && two.bottom+10<=five.top,'Stack both bands at '+w);
+            assert(two.height>=40 && five.height>=40);
+        } else {
+            assert(!two && !five);
+        }
     };
     const modalShot = async name => {
         await delay(550);
@@ -355,8 +415,9 @@ try {
         assert(await evaluate(visible(advanced+'>summary')));
         assert(await evaluate(visible('#modal_overlay .button-row .zfttr-btn-primary')));
         assert.match(await read('#modal_overlay'),/当前状态/);
-        assert.doesNotMatch(await read('#modal_overlay'),/ONU 0|GEM:|OMCI_|设备 SN|双端光功率|G1612 实验选项|重新注册|加入白名单|本地 VLAN/);
-        const controls=['#op-whitelist','select[aria-label]','button.zfttr-btn-danger','table'];
+        assert.doesNotMatch(await read('#modal_overlay'),/ONU 0|GEM:|OMCI_|设备 SN|双端光功率|G1612 实验选项|重新注册|本地 VLAN/);
+        assert(await evaluate(visible('#op-whitelist')));
+        const controls=['select[aria-label]','button.zfttr-btn-danger','table'];
         for(const ctrl of controls) {
             assert.equal(await count(advanced+' '+ctrl),1,ctrl);
             assert.equal(await evaluate(visible(advanced+' '+ctrl)),false,ctrl);
@@ -371,39 +432,164 @@ try {
         assert.match(await read(advanced),/重新注册/);
         assert.match(await read(advanced),/G1612 实验选项/);
     };
+    const checkDeviceImages = async (multi=false) => {
+        assert.equal(await count('[data-op-key="art"],.op-art-picker,.op-topology[data-art]'),0);
+        assert.doesNotMatch(await read('.op-topology'),/样式|线稿|插画/);
+        assert.equal(await count('.op-topology [data-op-key="scan"]'),1);
+        const results = await evaluate(`(async () => {
+            const items = document.querySelectorAll('.op-topology :is(.op-hardware,.op-device-art,.op-node-icon)');
+            const sources = new Set();
+            for (const el of items) {
+                const img = new Image();
+                img.src = getComputedStyle(el).backgroundImage.slice(5,-2);
+                if (!img.src.startsWith('data:image/webp;base64,')) return false;
+                await img.decode();
+                if (!img.naturalWidth || !el.checkVisibility()) return false;
+                sources.add(img.src);
+            }
+            return [items.length, sources.size];
+        })()`);
+        assert.deepEqual(results,[multi ? 4 : 2, 2], 'Only the embedded gateway and satellite renders are used');
+    };
+    for(const dark of [false,true]) {
+        await page('overview',1440,'tewa',dark);
+        assert.match(await read('.op-metrics'),/2.5 Gbps/);
+        assert.match(await read('.op-pair'),/待核实.*TEWA-272G/s);
+        assert.equal(await evaluate(openedFold('traffic')),true);
+        assert.equal(await evaluate(openedFold('laser')),false);
+        await checkDeviceImages();
+        for (const w of [320,390,520,631,765,980,1040,1280,1440,2582]) {
+            await size(w);
+            await checkWidth('one room '+w);
+            assert(await evaluate('Array.from(document.querySelectorAll("#tabmenu li a")).every(n=>n.getBoundingClientRect().right<=innerWidth+1)'));
+            assert(await evaluate('(()=>{const rect=s=>document.querySelector(s).getBoundingClientRect(),a=rect(".op-master"),b=rect(".op-node"),l=rect(".op-fiber-power");return (l.left>=a.right-1&&l.right<=b.left+1)||(l.top>=a.bottom-1&&l.bottom<=b.top+1)})()'),'overlap at '+w);
+            assert(await evaluate('document.querySelector(".op-fttr").getBoundingClientRect().width<=1200'));
+            if([320,390,1040,1440,2582].includes(w)) await shot('real-'+w+(dark?'-dark':''));
+        }
+        assert.deepEqual(writes,[]);
+        await click('[data-optic=traffic]>summary');
+        await until('!'+openedFold('traffic'));
+        await delay(70);
+        await evaluate('page.refresh(document.querySelector(".zfttr-root"))');
+        assert.equal(await evaluate(openedFold('traffic')),false);
+        await page('optical',1440,'tewa',dark);
+        assert.equal(await evaluate(openedFold('opt-TEST00000000')),true);
+        assert.match(await read('.op-entries'),/从猫上报值待核实/);
+        assert.equal(await count('.op-loss'),0);
+        await shot('optical-one'+(dark?'-dark':''));
+        await page('provision',1440,'tewa',dark);
+        await defaultSettings();
+        await until('!!document.querySelector("#wireless .op-radio-panel")');
+        assert.match(await read('#wireless'),/无线管理.*控制器已就绪.*暂未发现/s);
+        for (const w of settingsWidths) {
+            await checkSettings(w,false);
+            if(w===390) await shot('common-mobile'+(dark?'-dark':''));
+            if(w===1440) await shot('common'+(dark?'-dark':''));
+        }
+        await size(1440);
+        await set('approval','whitelist');
+        assert(await evaluate(visible('#g7615-opt-sn')));
+        assert.deepEqual(writes,[]);
+        await shot('allowlist'+(dark?'-dark':''));
+    }
+    // Older previews stored a style. Neither that value nor access to storage
+    // should affect the rendered topology.
+    for (const legacy of ['iso','line']) {
+        await evaluate('localStorage.setItem("zte-fttr.device-art", "' + legacy + '")');
+        await page('overview',390,'tewa');
+        await checkDeviceImages();
+        assert.equal(await evaluate('localStorage.getItem("zte-fttr.device-art")'),legacy);
+    }
+    await evaluate('localStorage.removeItem("zte-fttr.device-art")');
+    await evaluate("Object.defineProperty(window,'localStorage',{configurable:true,get(){throw Error('disabled in test')}}); true");
+    await evaluate('page.refresh(document.querySelector(".zfttr-root"))');
+    await checkDeviceImages();
+    await page('overview',1440);
+    await checkDeviceImages(true);
+    assert.deepEqual(writes,[]);
+    console.log('PASS fixed gateway and satellite WebPs, no picker, previous preferences ignored, refresh without storage, single and multiple rooms, no writes.');
+    console.log('PASS TEWA-272G at 10 widths, dark and light, layout cap, common settings, whitelist expansion.');
+    const radioReads=()=>calls.filter(([obj,m])=>obj==='luci.zte_mesh' && m==='get_dashboard').length;
+    const before=radioReads();
+    await page('provision',390,'radio-denied');
+    await until('document.querySelector("#wireless").innerText.includes("权限")');
+    await defaultSettings();
+    assert.equal(radioReads(),before);
+    await page('provision',390,'radio-readonly');
+    await until('!!document.querySelector("#wireless select")');
+    assert.equal(await count('#wireless select:enabled'),0);
+    assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("#wireless button:enabled")).map(b=>b.innerText)'),['刷新']);
+    for (const dark of [true,false]) {
+        await page('provision',1440,'radio-edit',dark);
+        await until('document.activeElement.id==="wireless"');
+        assert.equal(await evaluate('document.body.getAttribute("theme")'),dark?'dark':'light');
+        assert.equal(await count('#wireless select:enabled'),2);
+        assert.match(await evaluate('document.querySelector(".op-radio-peer button").getAttribute("aria-label")'),/演示从猫.*00:20$/);
+        for (const w of settingsWidths) {
+            await checkSettings(w,true);
+            if(w===390||w===1440)
+                await shot('wireless-embedded'+(w===390?'-mobile':'')+(dark?'-dark':''));
+        }
+    }
+    await size(1440);
+    console.log('PASS single column, wireless and access order, band spacing and toolbar bounds at 9 widths, with and without a compatible peer, light and dark.');
+    await evaluate('document.querySelector("#wireless select").value=""');
+    await evaluate('page.reloadView(document.querySelector(".zfttr-root"))');
+    assert.equal(await evaluate('document.querySelector("#wireless select").value'), '');
+    await click('#g7615-opt-hairpin');
+    await evaluate('Array.from(document.querySelectorAll("#wireless button")).find(b=>b.innerText==="刷新").click()');
+    await until('document.querySelector("#wireless select").value==="r1"');
+    assert.equal(await evaluate(field('hairpin')+'.checked'),false);
+    for(const scenario of ['tewa','radio-many','radio-edit']) {
+        current=scenario;
+        await click('.op-wireless-actions button:first-child');
+        const peers=scenario==='tewa'?0:scenario==='radio-many'?2:1;
+        await until('document.querySelectorAll("#wireless .op-radio-peer").length==='+peers);
+        for(const w of [320,390,1440]) await checkSettings(w,peers>0);
+        assert.equal(await evaluate(field('hairpin')+'.checked'),false);
+        if(peers===2) {
+            await click('.op-radio-more summary');
+            await checkWidth('multiple peers and advanced options');
+            await size(320);
+            await checkWidth('multiple peers and advanced options on narrow phone');
+            await click('.op-radio-more summary');
+        }
+    }
+    assert.deepEqual(writes,[]);
+    console.log('PASS embedded Mesh permissions, deep link, independent FTTR and Wi-Fi drafts. No writes.');
     await page('provision',390);
     await shot('provision-mobile');
     await defaultSettings();
     if(mounted) assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("#tabmenu li")).map(e=>e.innerText.trim())'),
         ['组网概览','组网设置','光路诊断','地址诊断']);
-    assert.doesNotMatch(await read('.optics'),/硬件转发|新设备接入|自动桥接|IPTV|LOID|管理 VLAN|设备白名单|上行带宽分配/);
+    assert.doesNotMatch(await read('.optics'),/保证带宽|带宽上限|自动修正异常光功率/);
     for(const w of [320,768,1096]) {
         await size(w);
         await defaultSettings();
         await checkWidth('provision default '+w);
     }
     await shot('provision');
-    for(const key of ['network','special','rooms','loid','mgmt']) await fold(key);
+    for(const key of ['network','rooms','loid','mgmt']) await fold(key);
     for(const id of ['bridge','hardware','approval','dba','iptv','alias','auth','management'])
         assert(await evaluate(visible('#g7615-opt-'+id)),id);
     await shot('provision-expanded');
     await size(390);
     await shot('provision-expanded-mobile');
     assert.deepEqual(writes,[]);
-    console.log('PASS collapsed provision only shows service and save; all advanced groups can be opened. Screenshots ready.');
+    console.log('PASS common controls visible, advanced groups accessible. Screenshots ready.');
     await page('provision',390,'preserve');
-    await defaultSettings();
+    await defaultSettings(true);
     assert.match(await read('.optics'),/自动桥接已关闭/);
     assert.match(await read('.optics'),/已限制新设备接入/);
     assert.equal(await evaluate(field('service')+'.checked'),false);
     await click('#g7615-opt-service');
     assert.equal(await evaluate(field('service')+'.checked'),true);
-    assert.equal(await count('.optics details[open]'),0);
+    assert.equal(await count('.optics details[open]'),1);
     await click(button('global-save'));
     await until('!document.querySelector("[data-opt-draft]")');
     assert.deepEqual(writes,[['set_global',{...preservedConfig, enabled:true}]]);
     writeFileSync(join(out,'enable-rpc.json'),JSON.stringify({original:preservedConfig,request:writes[0]},null,2));
-    console.log('PASS enabling FTTR with both advanced groups closed preserves all 9 custom values:', JSON.stringify(writes[0]));
+    console.log('PASS enabling FTTR with a restricted access policy preserves all 9 custom values:', JSON.stringify(writes[0]));
     writes.length=0;
     await page('overview',390);
     await shot('overview-mobile');
@@ -424,7 +610,7 @@ try {
     writeFileSync(join(out,'sample-report.txt'),txt);
     console.log('PASS rate, passive history and one-click redacted report without writes');
     const links=await evaluate('Array.from(document.querySelectorAll(".optics a")).filter(a=>a.checkVisibility()).map(a=>[a.innerText.trim(),a.getAttribute("href")])');
-    for(const [label,path] of [['组网设置','/admin/network/zte-fttr/provision'],['同步 Wi-Fi','/admin/network/zte-mesh'],['排查上网','/admin/network/zte-fttr/dhcp']])
+    for(const [label,path] of [['组网设置','/admin/network/zte-fttr/provision'],['同步 Wi-Fi','/admin/network/zte-fttr/provision#wireless'],['排查上网','/admin/network/zte-fttr/dhcp']])
         assert(links.some(([text,url])=>text===label&&url.endsWith(path)),JSON.stringify(links));
     await click('.op-node-button');
     await until(visible('#op-alias'));
@@ -456,7 +642,7 @@ try {
     writes.length=0;
     console.log('PASS room rename with advanced settings closed preserves a disabled whitelist flag.');
     await page('provision',390,'invalid');
-    for(const key of ['special','loid']) assert(await evaluate(openedFold(key)),key);
+    assert(await evaluate(openedFold('loid')));
     assert(await evaluate(visible('#g7615-opt-auth')));
     assert.match(await read('.optics'),/当前认证设置无效/);
     await page('provision',390);
@@ -480,6 +666,45 @@ try {
     }
 
     console.log('PASS 6 views × 6 widths. No writes during initial rendering.');
+    const widths=[320,390,500,610,768,855,910,1096,1440,2582];
+    for (const name of ['status','config','diagnostics']) for(const dark of [false,true]) {
+        await page(name,1440,'normal',dark);
+        for(const w of [1440,390,320,2582,500,610,768,855,910,1096]){
+            await size(w);
+            await checkWidth(name+' '+w);
+            if ([390,320,1440,2582].includes(w)) await shot(name+'-'+w+(dark?'-dark':''));
+            if(w>=1440) {
+                const x=await evaluate('["#tabmenu",".zpon-root",".optics"].map(s=>{const b=document.querySelector(s).getBoundingClientRect();return [Math.round(b.x),Math.round(b.width)]})');
+                assert(x.every(a=>a[1]===1200&&a[0]===(w-1200)/2),JSON.stringify(x));
+            }
+        }
+        if(name==='diagnostics') {
+            assert(await evaluate(visible('.op-export button')));
+            assert.equal(await count('details[open]'),1);
+            assert.equal(await count('.zpon-backup-tile'),2);
+        }
+        if(name==='config') assert(await evaluate(visible('[data-name=enabled] input[type=checkbox]')));
+        console.log('PASS '+name+' light/dark='+dark+', '+widths.length+' widths');
+    }
+    await page('status',1440,'provisioned');
+    await shot('active-1440');
+    assert(await evaluate(openedFold('flow')));
+    assert(await evaluate(openedFold('net')));
+    await size(320); await checkWidth('active 320'); await shot('active-320');
+    assert.equal(await count('td[data-pon-title]'),16);
+    assert(await evaluate('Array.from(document.querySelectorAll(".op-pon .zpon-table-wrap")).every(n=>n.scrollWidth<=n.clientWidth+1)'));
+    await click('details[data-optic=net]>summary');
+    await click(button('refresh'));await delay(300);
+    assert(!(await evaluate(openedFold('net'))));
+    for(const state of ['uncal','calibrating','invalid-ddm']) {
+        await page('status',1096,state);
+        assert.equal(await count('.op-meter'),0);
+        assert.doesNotMatch(await read('.optics'),/工作电压|偏置电流/);
+    }
+    await page('status',1440,'off');await shot('off-1440');
+    assert.doesNotMatch(await read('.optics'),/网口上网|电口|接线|保持关闭|光纤连接/);
+    assert.equal(await count('.op-pon-info,.op-steps,.op-meter'),0);
+    await size(390); await shot('off-390');
     await page('status');
     assert((await evaluate('document.querySelector(".op-lead a").getAttribute("href")')).endsWith('/admin/network/zte-pon/config'));
     await click(button('pause'));
@@ -519,9 +744,9 @@ try {
     assert.match(await read('.op-lead'),/主卧/);
     assert.doesNotMatch(await read('.op-hero'),/PON|GPON|未就绪/);
     assert((await evaluate('document.querySelector(".op-lead a").getAttribute("href")')).endsWith('/admin/network/zte-fttr/provision'));
-    await fold('traffic');
-    assert.match(await read('[data-optic="traffic"]'),/未连接/);
-    assert.match(await read('[data-optic="traffic"]'),/电口 WAN · lan1.*已连接.*电口上网可不接/s);
+    assert(await evaluate(openedFold('traffic')));
+    assert.match(await read('[data-optic="traffic"]'),/上行 PON/);
+    assert.match(await read('[data-optic="traffic"]'),/电口 WAN · lan1.*已连接.*上行 PON.*未连接/s);
     await fold('laser');
     await click('[data-optic="laser"] .op-danger');
     await cancel();
@@ -582,7 +807,7 @@ try {
     }
     await page('optical',390,'weak');
     assert.equal(await count('.op-loss'),0);
-    await fold('opt-TEST00000000');
+    assert(await evaluate(openedFold('opt-TEST00000000')));
     assert.doesNotMatch(await read('[data-optic="opt-TEST00000000"]'),/NaN|0\.00dB|0\.0 m/);
     await click('[data-optic="opt-TEST00000000"] .op-danger');
     await cancel();
@@ -620,7 +845,6 @@ try {
     await set('dba','hw');
     assert(await evaluate(visible('#g7615-opt-min-rate')));
     await set('dba','static');
-    await fold('special');
     await fold('rooms');
     await fold('loid');
     await fold('mgmt');
@@ -659,7 +883,7 @@ try {
     assert.equal(await count('[data-opt-draft]'),3);
     for(const [id,value] of Object.entries({vid:'4010',password:'fixture',iptv:'100',auth:'loid_pw'}))
         assert.equal(await evaluate(field(id)+'.value'),value);
-    for(const key of ['network','special','rooms','loid','mgmt']) assert(await evaluate(openedFold(key)),key);
+    for(const key of ['network','rooms','loid','mgmt']) assert(await evaluate(openedFold(key)),key);
     assert(!(await evaluate('document.documentElement.outerHTML.includes("fixture")')));
     await click(button('loid-save'));
     await click('#modal_overlay .zfttr-btn-danger');
@@ -692,8 +916,8 @@ try {
         browserVersion:(await send('Browser.getVersion')).product,
         scenario:'local LuCI with simulated RPC', testedAt:new Date().toISOString(),
         widths:[320,390,610,768,855,1096], views:pages, fttrTabs:menus.fttr.map(m=>m.title), links, checkedDestinations,
-        serviceEnabledWithOnlyBasicForm:true, hiddenSettingsPreserved:9,
-        registrationCancelledWithoutRpcWrite:true, aliasPreservedWhitelist:true, defaultControls:['g7615-opt-service','global-save'],
+        serviceEnabledWithOnlyBasicForm:true, customSettingsPreserved:9,
+        registrationCancelledWithoutRpcWrite:true, aliasPreservedWhitelist:true, defaultControls:common,
         isolatedMockWrites:writes.map(w=>w[0]), externalWindows:opened.length, uncaughtErrors:failures
     },null,2));
 } catch(error) {

@@ -22,7 +22,12 @@ def verify(root):
     files = ["zte-fttr/" + name for name in ("gateway.svg", "zte-fttr.css", "panel.js", "api.js")]
     for route, view in expected.items():
         action = routes["admin/network/" + route]["action"]
-        if action["type"] != "view" or action["path"] != view:
+        if route == 'zte-mesh':
+            legacy = routes['admin/network/zte-mesh']
+            if ('title' in legacy or action != {'type':'alias','path':'admin/network/zte-fttr/provision'}
+                    or legacy['depends']['acl'] != ['luci-app-zte-mesh']):
+                raise ValueError("Unexpected wireless menu or alias")
+        elif action["type"] != "view" or action["path"] != view:
             raise ValueError("Unexpected view for " + route)
         files.append("view/" + view + ".js")
     for name in files:
@@ -37,7 +42,7 @@ def verify(root):
                 break
             if not directory.stat().st_mode & stat.S_IXOTH:
                 raise ValueError("Directory not traversable: " + str(directory.relative_to(root)))
-    print("PASS: 5 LuCI menu routes and 9 HTTP resources, including CSS, SVG and both new views")
+    print("PASS: 4 FTTR tabs, 1 hidden wireless alias and 9 HTTP resources")
 
 
 if __name__ == "__main__":

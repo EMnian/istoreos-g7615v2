@@ -16,7 +16,7 @@ const E = (tag, props = {}, kids = []) => ({
 });
 let allow = false, canWrite = true, lastConfirm = '';
 const ui = { addNotification() {}, createHandlerFn: (_, f) => f };
-const app = new Function('view', 'rpc', 'ui', 'E', 'window', 'L', source)(
+const app = new Function('baseclass', 'rpc', 'ui', 'E', 'window', 'L', source)(
 	{extend: o => o}, rpc, ui, E, {confirm: msg => { lastConfirm = msg; return allow; }}, {hasViewPermission:()=>canWrite});
 function all(el) {
 	return el && el.tag ? [el, ...el.kids.flatMap(all)] : [];
@@ -24,10 +24,12 @@ function all(el) {
 
 (async () => {
 	canWrite = false;
-	const readonly = app.render(await app.load());
+	const readonly = app.render(await app.load(), true);
 	assert.deepEqual(all(readonly).filter(e=>e.tag==='button' && !e.props.disabled).map(e=>e.kids[0]),['刷新']);
 	canWrite = true;
-	const panel = app.render(await app.load());
+	const limited = app.render(await app.load(), false);
+	assert.deepEqual(all(limited).filter(e=>e.tag==='button' && !e.props.disabled).map(e=>e.kids[0]),['刷新']);
+	const panel = app.render(await app.load(), true);
 	const getButton = text => all(panel).find(e => e.tag === 'button' && e.kids[0] === text);
 	const click = text => getButton(text).props.click();
 	const fields = () => all(panel).filter(e => e.tag === 'select');

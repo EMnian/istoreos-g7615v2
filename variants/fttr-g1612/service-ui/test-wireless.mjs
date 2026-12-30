@@ -32,6 +32,7 @@ const menus = { fttr:Object.values(all).filter(n => n.action.path?.startsWith('z
 assert.equal(menus.fttr.length,4);
 const pages = { dhcp: 'fttr', controller:'mesh' };
 const paths = {
+    '/luci-static/resources/zte-fttr/zte-fttr.css': item('luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/zte-fttr.css','www/luci-static/resources/zte-fttr/zte-fttr.css'),
     '/luci-static/resources/view/zte-fttr/dhcp.js': item('zte-fttr-dhcp-guard/files/dhcp.js', 'www/luci-static/resources/view/zte-fttr/dhcp.js'),
     '/luci-static/resources/view/zte-mesh/controller.js': item('luci-app-zte-mesh/htdocs/luci-static/resources/view/zte-mesh/controller.js', 'www/luci-static/resources/view/zte-mesh/controller.js')
 };
@@ -125,7 +126,8 @@ function html(name,dark) {
         '<body theme="'+(dark?'dark':'light')+'" data-page="'+requestpath.join('-')+'" class="lang_zh-cn logged-in">'+
         '<div id="indicators"></div><div id="maincontent"><div class="container"><div id="tabmenu"><ul class="tabs">'+tabs+
         '</ul></div><div id="view"></div></div></div><script src="/luci-static/resources/luci.js?v=preview"></script>'+
-        '<script>window.L=new LuCI('+JSON.stringify(env)+');L.require("view.zte-'+app+'.'+name+'").then(v=>window.page=v).catch(e=>document.querySelector("#view").textContent=e.stack);</script></body></html>';
+        '<link rel="stylesheet" href="/luci-static/resources/zte-fttr/zte-fttr.css">'+
+        '<script>window.L=new LuCI('+JSON.stringify(env)+');L.require("view.zte-'+app+'.'+name+'").then(async v=>{if('+JSON.stringify(app)+'==="mesh"){if(!L.loaded)await new Promise(r=>document.addEventListener("luci-loaded",r,{once:true}));const root=document.getElementById("view");root.className="optics";const radio=document.createElement("div");radio.className="op-wireless op-surface";radio.append(v.render(await v.load(),true));root.append(radio);}window.page=v;}).catch(e=>document.querySelector("#view").textContent=e.stack);</script></body></html>';
 }
 const types={'.js':'text/javascript; charset=utf-8','.css':'text/css','.svg':'image/svg+xml','.woff':'font/woff','.woff2':'font/woff2','.ttf':'font/ttf','.png':'image/png'};
 const server=createServer(async(req,res)=>{
@@ -211,7 +213,7 @@ async function page(name,width=1096,scenario='normal',dark=false) {
     current=scenario;
     const href=url+'/'+name+(dark?'?dark':'');
     await send('Page.navigate',{url:href});
-    await until('location.href==='+JSON.stringify(href)+'&&document.readyState==="complete" && typeof window.page !== "undefined" && !!document.querySelector("#view h2")',4000);
+    await until('location.href==='+JSON.stringify(href)+'&&document.readyState==="complete" && typeof window.page !== "undefined" && !!document.querySelector("#view h2,#view .op-radio-panel")',4000);
 
     await evaluate("document.fonts.ready.then(()=>true)");
     await delay(100);
@@ -223,7 +225,7 @@ async function shot(name) {
 }
 async function read(sel) {return evaluate('document.querySelector('+JSON.stringify(sel)+')?.innerText');}
 async function check(name,w) {
-    const detail=await evaluate('(()=>{const v=document.querySelector("#view"); const q=[...v.querySelectorAll(".table,.tr,.td,.th,p,button,select"),v,document.body,document.querySelector("#tabmenu")]; return q.filter(n=>n.offsetWidth).map(n=>[n.className||n.tagName,n.clientWidth,n.scrollWidth,Math.floor(n.getBoundingClientRect().left),Math.ceil(n.getBoundingClientRect().right)]).filter(x=>x[3]<-1||x[4]>innerWidth+1||x[2]>x[1]+2)})()');
+    const detail=await evaluate('(()=>{const v=document.querySelector("#view"); const q=[...v.querySelectorAll(".table,.tr,.td,.th,p,button,select,input,.fttr-address,.fd-card,.fd-stats,.fd-stat,summary"),v,document.body,document.querySelector("#tabmenu")]; return q.filter(n=>n.offsetWidth).map(n=>[n.className||n.tagName,n.clientWidth,n.scrollWidth,Math.floor(n.getBoundingClientRect().left),Math.ceil(n.getBoundingClientRect().right)]).filter(x=>x[3]<-1||x[4]>innerWidth+1||x[2]>x[1]+2)})()');
     if(detail.length) issues.push([name,w,detail.slice(0,6)]);
 }
 async function button(label,accept=false){
@@ -245,19 +247,41 @@ try {
         await delay(100);
     }
     const visible = label=>'Array.from(document.querySelectorAll("#view button")).some(b=>b.textContent.includes('+JSON.stringify(label)+')&&b.checkVisibility())';
+    async function counters(expected) {
+        const counts=await evaluate('Array.from(document.querySelectorAll(".fttr-address .fd-stats dd")).filter(n=>n.checkVisibility()).map(n=>n.innerText)');
+        assert.deepEqual(counts,expected);
+        assert.equal(await evaluate('document.querySelectorAll(".fttr-address details .fd-stats").length'),0);
+    }
+    async function centered(dark) {
+        await size(1440);
+        await check('dhcp-wide',1440);
+        await counters(['8','6','2']);
+        const boxes=await evaluate('["#tabmenu",".fttr-address"].map(q=>{const b=document.querySelector(q).getBoundingClientRect();return [Math.round(b.x),Math.round(b.width)]})');
+        assert.deepEqual(boxes,[[120,1200],[120,1200]]);
+        const colors=await evaluate('Array.from(document.querySelectorAll(".fd-tools button")).map(e=>[getComputedStyle(e).color,getComputedStyle(e).backgroundColor])');
+        assert.deepEqual(colors[0],['rgb(255, 255, 255)','rgb(76, 91, 230)']);
+        assert.equal(colors[1][0],dark?'rgb(236, 241, 254)':'rgb(32, 44, 69)');
+        await shot(dark?'dhcp-1440-dark':'dhcp-1440');
+    }
     for(const name of ['dhcp','controller']){
         await page(name);
         assert.equal(await evaluate('document.querySelector("#view details")?.open'),false);
         assert.equal(await evaluate(visible(name==='dhcp'?'开启过滤':'建议切换')),false);
+        if(name==='dhcp') await centered(false);
         for (const mode of ['','-advanced']) {
             if(mode) await advanced();
             for (const w of [1096,390,320,768,610,855,1280]) {
                 await size(w);await check(name+mode,w);
+                if (name==='dhcp') {
+                    const tabs=await evaluate('(()=>{const m=document.querySelector("#tabmenu .tabs");return [m.clientWidth,m.scrollWidth]})()');
+                    assert(tabs[0] >= tabs[1]-1,'DHCP tabs clipped at '+w);
+                }
                 if([390,1096,320,1280].includes(w)) await shot(name+mode+'-'+w);
             }
         }
         await page(name,390,'normal',true);
         await check(name+'-dark',390);await shot(name+'-390-dark');
+        if(name==='dhcp') { await centered(true); await size(390); }
         await advanced();await shot(name+'-advanced-390-dark');
         await page(name,390,'off');await check(name+'-off',390);await shot(name+'-off-390');
         await page(name,390,'readonly');await advanced();
@@ -313,6 +337,8 @@ try {
     await page('dhcp',390,'off');
     assert.equal(await evaluate('document.querySelectorAll("#view select").length'),0);
     await button('开始排查');await until(query('刷新看结果'));
+    await counters(['0','0','0']);
+    assert.equal(await evaluate(visible('开启过滤')),false);
     await shot('dhcp-waiting-390');
     leases=[laptop,phone];
     current='ok';await button('刷新看结果');await until(query('核实实际拿到'));
@@ -335,6 +361,8 @@ try {
     await button('关闭过滤',true); await until(query('开启过滤'));
     await button('停止并清零'); await until(query('开始排查'));
     assert.equal(await evaluate('document.querySelectorAll("#view select").length'),0);
+    await counters([]);
+    console.log('PASS light/dark 1200px centered DHCP view and tabs, visible counters and collapsed guard.');
     console.log('PASS per-device DHCP lease comparison, manual lookup, read-only and unavailable RPC.');
     assert.deepEqual(writes.map(([m,a])=>[m,a.action,a.confirm]),[['change','start',false],['change','protect',true],['change','release',true],['change','stop',false]]);
     console.log('PASS DHCP diagnostics, advanced guard controls and 4 simulated RPCs, cancelled confirmations send nothing.');

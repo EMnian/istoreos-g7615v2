@@ -1,0 +1,790 @@
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
+@@ -326,7 +326,8 @@
+ 						'历史租约或转发表记录已过时，请重新核对管理地址。' : '管理地址按租约和主机名推测，请先核对设备。' ]) : '',
+ 					(onu.online && !onu.blocked && webUrl) ? E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '管理页面'),
+ 						E('a', { 'href': webUrl, 'target': '_blank', 'rel': 'noopener noreferrer', 'style': 'font-family:var(--zfttr-mono);' }, [ webUrl ]) ]) : '',
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', { 'for': 'op-alias' }, '房间名称'), aliasInput ])
++					E('div', { 'class': 'zfttr-row' }, [ E('label', { 'for': 'op-alias' }, '房间名称'), aliasInput ]),
++					E('div', { 'class': 'zfttr-row' }, [ E('label', { 'for': 'op-whitelist' }, '加入白名单'), wlCheck ])
+ 				]),
+ 				E('details', { 'class': 'zfttr-advanced', 'data-optic': 'onu-advanced' }, [
+ 					E('summary', {}, [ '高级设置与诊断' ]),
+@@ -339,8 +340,7 @@
+ 						E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '终端型号 / GEM'), E('span', {}, [ (onu.model || '-') + ' (GEM: ' + (onu.data_gem || '-') + ')' ]) ]),
+ 						E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '双端光功率'), E('span', {}, [ '从光猫收光: ' + api.fmtDbm(onu.online ? onu.onu_rx_dbm : null) + ' / 主光猫突发收光: ' + api.fmtDbm(onu.online ? onu.olt_rx_dbm : null), api.opticalFixMark(onu) ]) ]),
+ 						omciDetails(onu),
+-						omciSettings(self, onu, container),
+-						E('div', { 'class': 'zfttr-row' }, [ E('label', { 'for': 'op-whitelist' }, '加入白名单'), wlCheck ])
++						omciSettings(self, onu, container)
+ 					]),
+ 					uniRows.length ? E('div', { 'class': 'zfttr-table-wrap', 'style': 'margin-top:12px;' }, [
+ 						E('table', { 'class': 'zfttr-table' }, [
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/provision.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/provision.js
+@@ -2,8 +2,48 @@
+ 'require view';
+ 'require dom';
+ 'require ui';
++'require rpc';
+ 'require zte-fttr.api as api';
+ 'require zte-fttr.panel as panel';
++
++// Keep the FTTR and Mesh ACLs independent. The FTTR menu is not a grant to
++// configure radios. A missing controller must not prevent a wired setup.
++var access = rpc.declare({ object: 'session', method: 'access',
++	params: ['scope', 'object', 'function'], expect: { access: false } });
++
++function mountWireless(section) {
++	var wantsRadio = location.hash === '#wireless' || /\/zte-mesh\/?$/.test(location.pathname);
++	function show(content) {
++		dom.content(section, content);
++		if (wantsRadio) {
++			wantsRadio = false;
++			window.requestAnimationFrame(function() {
++				if (!section.isConnected) return;
++				section.focus({ preventScroll: true });
++				section.scrollIntoView({ block: 'start' });
++			});
++		}
++	}
++	function load() {
++		return access('ubus', 'luci.zte_mesh', 'get_dashboard').then(function(allowed) {
++			if (!allowed) {
++				show(E('div', { 'class': 'op-note' }, ['无线管理不可用或当前账户没有查看权限。']));
++				return;
++			}
++			return L.require('view.zte-mesh.controller').then(function(controller) {
++				return Promise.all([controller.load(), access('access-group', 'luci-app-zte-mesh', 'write')])
++					.then(function(r) {
++						if (!r[0] || typeof r[0].enabled !== 'boolean') throw new Error('mesh status');
++						show(controller.render(r[0], r[1] === true, panel.icon));
++					});
++			});
++		}).catch(function() {
++			show([E('p', {}, ['暂时无法读取无线管理状态。']),
++				E('button', { 'class': 'op-button', type: 'button', click: ui.createHandlerFn(null, load) }, ['重试'])]);
++		});
++	}
++	return load();
++}
+ 
+ return view.extend({
+ 	load: function() {
+@@ -296,7 +336,10 @@
+ 
+ 	render: function(r) {
+ 		var container = E('div', { 'class': 'zfttr-root' });
++		this.wireless = E('section', { id: 'wireless', 'class': 'op-surface op-wireless',
++			'aria-label': '无线管理', tabindex: '-1' }, ['正在读取无线状态…']);
+ 		dom.content(container, this.renderBody(r[0], container, r[1]));
++		mountWireless(this.wireless);
+ 		return container;
+ 	},
+ 
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/api.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/api.js
+@@ -158,7 +158,7 @@
+ 	var link = document.createElement('link');
+ 	link.id = CSS_ID;
+ 	link.rel = 'stylesheet';
+-	link.href = L.resource('zte-fttr/zte-fttr.css') + '?v=optics-20261230.1';
++	link.href = L.resource('zte-fttr/zte-fttr.css') + '?v=optics-20261230.6';
+ 	document.head.appendChild(link);
+ }
+ 
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/panel.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/panel.js
+@@ -33,6 +33,7 @@
+ 	laser: 'M13 2 4 14h7l-1 8 10-13h-8Z',
+ 	info: 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM12 11v6m0-10v.2',
+ 	chip: 'M6 5h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3M9 9h6v6H9Z',
++	wifi: 'M2 8.5a15.6 15.6 0 0 1 20 0M5.5 12a10.4 10.4 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0M12 19h.01',
+ 	router: 'M3 12h18v8H3Zm3 4h.1m3 0h.1M4 12V4m16 8V4M9 7a5 5 0 0 1 6 0m-4 3a2 2 0 0 1 2 0',
+ 	ports: 'M3 5h18v12h-5v3H8v-3H3ZM7 9v3m3-3v3m4-3v3m3-3v3',
+ 	key: 'M14 3a6 6 0 0 0-5.6 8.2L2 17.6V22h5v-3h3v-3l1-1A6.2 6.2 0 1 0 14 3Zm2.2 4.8h.2',
+@@ -189,9 +190,9 @@
+ 	return box('op-actions', [toggle, button]);
+ }
+ 
+-function summary(glyph, title, tone, subtitle, tools) {
++function summary(glyph, title, tone, subtitle, tools, metrics) {
+ 	return box('op-lead', [box('op-emblem op-' + tone, icon(glyph)),
+-		box('op-heading', [el('h2', 'op-heading-title', title), subtitle && box('op-note', subtitle)]), tools]);
++		box('op-heading', [el('h2', 'op-heading-title', title), subtitle && box('op-note', subtitle)]), metrics, tools]);
+ }
+ 
+ function stack(name, contents) {
+@@ -286,20 +287,26 @@
+ 	return id != null && id >= 0 && Math.floor(id) === id;
+ }
+ 
+-function nodeLink(view, container, o) {
++function receiveLabel(rx) {
++	if (rx == null) return '—';
++	return Math.abs(rx) < 0.005 ? '待核实' : api.fmtDbm(rx);
++}
++
++function nodeLink(view, container, o, single) {
+ 	var state = nodeState(o);
+ 	var name = nameOf(o);
+ 	var web = o.online && !o.blocked && api.onuWebUrl(o);
+ 	var rx = o.online ? level(o.onu_rx_dbm) : null;
+ 	var model = o.model && name !== o.model ? o.model : validID(o) ? 'ONU ' + o.onu_id : '';
+-	var desc = [model, distance(o)].filter(Boolean).join(' · ');
++	var desc = single ? (name !== o.model && o.model ? '从光猫 · ' + o.model : '从光猫') :
++		[model, distance(o)].filter(Boolean).join(' · ');
+ 	if (o.online && (o.losses_60s > 0 || o.timeouts_60s > 0))
+ 		desc = '近 60 秒' + (o.losses_60s > 0 ? '失联 ' + o.losses_60s + ' 次' : '下发超时 ' + o.timeouts_60s + ' 次');
+-	var signal = rx == null ? '—' : api.fmtDbm(rx);
++	var signal = receiveLabel(rx);
+ 	var button = el('button', 'op-node-button', [
+-		el('span', 'op-node-icon', icon('router')),
++		el('span', single ? 'op-device-art' : 'op-node-icon', null, { 'aria-hidden': 'true' }),
+ 		el('span', 'op-room', [el('strong', '', name), desc && el('span', 'op-note', desc)]),
+-		el('span', 'op-level', [
++		!single && el('span', 'op-level', [
+ 			el('span', 'op-reading-sm', signal),
+ 			rx != null ? api.opticalFixMark(o) : null
+ 		], { title: '从光猫接收光功率' }),
+@@ -355,13 +362,22 @@
+ function topology(view, container, data, nodes) {
+ 	var d = data.datapath || {}, o = data.olt || {};
+ 	var canScan = data.service_running !== false && o.hw_ready !== false && o.laser_on === true;
++	var single = nodes.length === 1;
++	var peer = single && nodes[0];
++	var rx = peer && peer.online ? level(peer.onu_rx_dbm) : null;
+ 	var master = box('op-master', [
+ 		box('op-hardware', null, { 'aria-hidden': 'true' }),
+-		el('strong', '', '主光猫'), el('span', 'op-note', String(data.board_model || 'G7615V2').replace(/^ZTE\s+(ZXHN\s+)?/i, '')),
++		el('strong', '', String(data.board_model || 'G7615V2').replace(/^ZTE\s+(ZXHN\s+)?/i, '')),
++		el('span', 'op-note', '主光猫'),
+ 		d.in_br_lan ? tag('已桥接 LAN', 'ok') : d.in_br_lan === false ? tag('未桥接 LAN', 'warn') : null
+ 	]);
+-	var content = nodes.length ? box('op-tree', [
+-		master, el('ul', 'op-branches', nodes.map(function(node) { return nodeLink(view, container, node); }))
++	var content = nodes.length ? box(single ? 'op-tree op-pair' : 'op-tree', [
++		master,
++		single ? box('op-fiber' + (nodes[0].online ? ' op-connected' : ''), [
++			el('span', 'op-distance', distance(peer) || '光纤'),
++			peer.online && el('span', 'op-fiber-power', ['收光 ' + receiveLabel(rx), rx != null && api.opticalFixMark(peer)])
++		]) : null,
++		el('ul', 'op-branches', nodes.map(function(node) { return nodeLink(view, container, node, single); }))
+ 	]) : box('op-empty', [icon('nodes'), el('strong', '', '暂未发现从光猫'),
+ 		canScan ? box('op-note', '检查房间光纤和从光猫供电后，重新扫描') : null]);
+ 	return box('op-surface op-topology', [
+@@ -400,7 +416,6 @@
+ 		return !o.online || o.blocked || ['warn', 'err'].indexOf(nodeState(o)[1]) !== -1;
+ 	});
+ 	var path = api.upstreamPath(data);
+-	var hw = olt.hw_upstream_active;
+ 	var hint = svc[2];
+ 	if (!hint && issues.length) {
+ 		hint = issues.slice(0, 2).map(function(o) { return nameOf(o) + ' · ' + nodeState(o)[0]; }).join('，');
+@@ -413,47 +428,48 @@
+ 	}
+ 	var tools = box('op-actions', [controls(view, function() { return view.refresh(container); }),
+ 		available && jump('组网设置', 'provision', 'settings', 'op-primary')]);
+-	var head = box('op-surface op-hero', [
+-		summary('nodes', svc[0], svc[1], hint, tools),
+-		running ? box('op-metrics', [
+-				field('光链路在线', [String(active), el('span', 'op-total', ' / ' + nodes.length)]),
+-			up.ethernet_wan ? field('电口 WAN', wanLabel(up)) :
+-				field('下行发光功率', reading(olt.laser_on ? level(olt.tx_dbm) : null, 2, 'dBm')),
+-			field('全屋回传', active ? quality[0] : '待连接')
+-		]) : null
+-	]);
++	var metrics = running ? box('op-metrics', [
++		field('光链路在线', [String(active), el('span', 'op-total', ' / ' + nodes.length)]),
++		up.ethernet_wan ? field('电口 WAN', wanLabel(up)) :
++			field('下行发光功率', reading(olt.laser_on ? level(olt.tx_dbm) : null, 2, 'dBm')),
++		field('全屋回传', active ? quality[0] : '待连接')
++	]) : null;
++	var head = box('op-surface op-hero', summary('nodes', svc[0], svc[1], hint, tools, metrics));
+ 	var content = [head];
+ 	if (enabled) {
+ 		if (path.tone === 'warn' && running) content.push(alertLine(path.text));
+ 		if (running) {
+-			content.push(topology(view, container, data, nodes));
+-			content.push(box('op-room-tools', [
+-				active ? el('a', 'op-button', [icon('router'), '同步 Wi-Fi'], {
+-					href: L.url('admin', 'network', 'zte-mesh'), 'data-op-key': 'mesh'
++			var report = action('下载诊断报告', 'file', function() {
++				if (view.exporting) return;
++				view.exporting = true;
++				return view.downloadReport().finally(function() { view.exporting = false; });
++			}, '', 'report');
++			report.appendChild(icon('arrow'));
++			var shortcuts = box('op-surface op-room-tools', [
++				cardTitle('常用操作'),
++				active ? el('a', 'op-button', [icon('wifi'), '同步 Wi-Fi', icon('arrow')], {
++					href: L.url('admin', 'network', 'zte-fttr', 'provision') + '#wireless', 'data-op-key': 'mesh'
+ 				}) : null,
+-				active ? jump('排查上网', 'dhcp', 'pulse') : null,
+-				action('下载诊断报告', 'file', function() {
+-					if (view.exporting) return;
+-					view.exporting = true;
+-					return view.downloadReport().finally(function() { view.exporting = false; });
+-				}, '', 'report')
+-			]));
++				active ? el('a', 'op-button', [icon('pulse'), '排查上网', icon('arrow')], {
++					href: L.url('admin', 'network', 'zte-fttr', 'dhcp'), 'data-op-key': 'dhcp'
++				}) : null,
++				report
++			]);
++			content.push(box(nodes.length > 3 ? 'op-workspace op-many' : 'op-workspace', [topology(view, container, data, nodes), shortcuts]));
+ 		}
+ 		content.push(group([
+ 			fold(view, 'traffic', 'pulse', '链路详情', active ? quality[1] : '', [
+ 				box('op-detail-grid', [
+ 					field(up.ethernet_wan ? '电口 WAN · lan1' : '主网关 WAN', up.wan_up == null ? '—' : up.wan_up ? '已连接' : '未连接'),
+-					field('上行 PON', up.ethernet_wan && !up.online ? '未连接 · 电口上网可不接' : up.online == null ? '—' : up.online ? (up.mode || 'PON').toUpperCase() + ' · 在线' : '未连接'),
+-					field('全屋光回传', quality[1], '按室内光口统计，不能换算为 IP 丢包率'),
+-					field('上行转发', hw == null ? '—' : hw ? 'NPU 硬件' : 'CPU 软件'),
+-					up.ethernet_wan ? field('下行发光功率', reading(olt.laser_on ? level(olt.tx_dbm) : null, 2, 'dBm')) : null,
++					field('上行 PON', up.online == null ? '—' : up.online ? (up.mode || 'PON').toUpperCase() + ' · 在线' : '未连接'),
++					field('下行发光功率', reading(olt.laser_on ? level(olt.tx_dbm) : null, 2, 'dBm')),
+ 					field('从光猫上行', path.text),
+ 					field('实际桥接', dp.in_br_lan == null ? '待确认' : dp.in_br_lan ? 'br-lan' : '未加入 br-lan'),
+ 					field('已保存的桥接', dp.configured_br_lan == null ? '待确认' : dp.configured_br_lan ? 'br-lan' : '未加入 br-lan'),
+ 					field('累计下行', dp.tx_bytes == null ? '—' : api.fmtBytes(dp.tx_bytes)),
+ 					field('累计上行', dp.rx_bytes == null ? '—' : api.fmtBytes(dp.rx_bytes))
+ 				])
+-			]),
++			], running && active > 0),
+ 			running && maintenance(view, container, olt)
+ 		]));
+ 	}
+@@ -484,9 +500,11 @@
+ 	if (!data.supported || !data.config || !data.config.enabled || data.service_running === false)
+ 		return stack('optical', box('op-surface op-hero', summary('pulse', svc[0], svc[1], svc[2], tools)));
+ 	var tx = olt.laser_on ? level(olt.tx_dbm) : null;
++	var firstOnline = (data.onus || []).find(function(o) { return o.online && !o.blocked; });
+ 	var entries = (data.onus || []).map(function(o) {
+ 		var rx = o.online ? level(o.onu_rx_dbm) : null;
+-		var diff = rx == null || tx == null ? null : tx - rx;
++		var uncertain = rx != null && Math.abs(rx) < 0.005;
++		var diff = uncertain || rx == null || tx == null ? null : tx - rx;
+ 		var state = nodeState(o);
+ 		return fold(view, 'opt-' + (o.sn || o.onu_id), 'router', nameOf(o), [
+ 			diff != null && el('span', 'op-loss', '光衰 ' + diff.toFixed(2) + ' dB'),
+@@ -494,11 +512,11 @@
+ 		], [
+ 			box('op-detail-grid', [
+ 				field('光纤距离', distance(o) || '—'),
+-				field('从光猫收光', reading(rx, 2, 'dBm'), rx != null && api.opticalFixMark(o)),
++				field('从光猫收光', reading(rx, 2, 'dBm'), uncertain ? '从猫上报值待核实' : rx != null && api.opticalFixMark(o)),
+ 				field('主光猫收光', reading(o.online ? level(o.olt_rx_dbm) : null, 2, 'dBm')),
+ 				field('下行光衰', reading(diff, 2, 'dB'))
+ 			]), isolate(view, o, container)
+-		]);
++		], o === firstOnline);
+ 	});
+ 	var cal = olt.calibrated == null ? '校准状态未知' : olt.calibrated ? '已校准' : '未校准';
+ 	return stack('optical', [
+@@ -640,12 +658,7 @@
+ 	}
+ 
+ 	var specialAuth = olt.loid_invalid || cfg.loid_auth === 'invalid';
+-	var wired = (data.upstream_pon || {}).ethernet_wan === true;
+-	var extra = fold(view, 'network', 'settings', '高级设置', '', [
+-		row('bridge', '自动桥接到局域网', f.brInput, '让房间设备通过主路由上网，家用建议开启。'),
+-		row('hardware', '硬件转发', f.upInput, cfg.enabled && api.upstreamPath(data).tone === 'warn' ? api.upstreamPath(data).text : null),
+-		row('approval', '新设备接入', f.authSel),
+-		row('hairpin', '允许从光猫互访', f.hpInput),
++	var extra = fold(view, 'network', 'settings', '光功率、IPTV 与带宽', '', [
+ 		row('optical-fix', '自动修正异常光功率', f.ofInput, '仅对已知读数偏高的型号生效'),
+ 		row('iptv', 'IPTV VLAN 备注', f.iptvVid, '只在本机记录 VLAN 号，不会绑定从光猫端口或开通 IPTV。填 0 清除备注。'),
+ 		row('dba', '上行带宽分配', f.dbaSel, f.dbaStatus),
+@@ -657,12 +670,14 @@
+ 	var main = section('global', [
+ 		cardTitle('组网设置'),
+ 		row('service', '启用 FTTR', f.enInput),
+-		box('op-note', wired ? '已使用电口上网，上行光口可以不接。把从猫接到下行光口，保存后在组网概览查看。' :
+-			'把从猫接到下行光口。开启并保存后，在组网概览查看连接状态。'),
+-		showIf(alertLine('自动桥接已关闭。如需通过主路由上网，请在高级设置中开启自动桥接。'),
++		row('bridge', '自动桥接到局域网', f.brInput, '让从猫下的设备通过主路由上网。'),
++		showIf(alertLine('自动桥接已关闭。请确认已手动配置桥接。'),
+ 			[f.brInput], function() { return !f.brInput.checked; }),
+-		showIf(alertLine('已限制新设备接入。请在下方的接入管理中登记从猫。'),
++		row('approval', '新设备接入', f.authSel),
++		showIf(alertLine('已限制新设备接入。请在设备白名单中登记从猫。'),
+ 			[f.authSel], function() { return f.authSel.value === 'whitelist'; }),
++		row('hairpin', '允许从光猫互访', f.hpInput),
++		row('hardware', '硬件转发', f.upInput, cfg.enabled && api.upstreamPath(data).tone === 'warn' ? api.upstreamPath(data).text : null),
+ 		extra,
+ 		apply('global', '保存并应用', api.setGlobal, function() {
+ 			var iptv = Number(f.iptvVid.value);
+@@ -761,13 +776,22 @@
+ 		}, '已加入白名单'),
+ 		table(['序列号', '房间', '白名单', '认证', '操作'], f.wlRows, '暂无设备记录')
+ 	]);
++	var whitelist = fold(view, 'rooms', 'router', '设备白名单',
++		(data.onus || []).filter(function(o) { return o.whitelisted; }).length + ' 台', rooms,
++		f.authSel.value === 'whitelist');
++	f.authSel.addEventListener('change', function() {
++		if (f.authSel.value === 'whitelist') whitelist.open = true;
++	});
++	var access = box('op-surface op-access', [
++		cardTitle('接入管理'),
++		whitelist,
++		fold(view, 'loid', 'key', 'LOID 认证', specialAuth ? '请检查认证' : f.laSel.options[f.laSel.selectedIndex].text, auth, specialAuth),
++		fold(view, 'mgmt', 'ports', '管理 VLAN', mg.enabled ? 'VLAN ' + mg.vid : '未开启', management)
++	]);
+ 	return stack('settings', [
+ 		box('op-surface op-basic', main),
+-		group([fold(view, 'special', 'shield', '接入管理', specialAuth ? '请检查认证' : '', [
+-			fold(view, 'rooms', 'router', '设备白名单', (data.onus || []).filter(function(o) { return o.whitelisted; }).length + ' 台', rooms),
+-			fold(view, 'loid', 'key', 'LOID 认证', f.laSel.options[f.laSel.selectedIndex].text, auth, olt.loid_invalid || cfg.loid_auth === 'invalid'),
+-			fold(view, 'mgmt', 'ports', '管理 VLAN', mg.enabled ? 'VLAN ' + mg.vid : '未开启', management)
+-		], specialAuth)])
++		view.wireless,
++		access
+ 	]);
+ }
+ 
+@@ -795,6 +819,7 @@
+ 
+ return baseclass.extend({
+ 	boot: boot,
++	icon: icon,
+ 	overview: overview,
+ 	backhaul: backhaul,
+ 	optical: optical,
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/zte-fttr.css
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/zte-fttr.css
+@@ -251,7 +251,7 @@
+ }
+ .optics .op-head { justify-content: space-between; margin-bottom: 18px; }
+ .optics .op-lead { gap: 14px; }
+-.optics .op-emblem, .optics .op-node-icon {
++.optics .op-emblem {
+ 	display: grid;
+ 	place-items: center;
+ 	flex: none;
+@@ -468,7 +468,22 @@
+ 	text-align: center;
+ 	gap: 3px;
+ }
+-.optics .op-hardware { width: min(166px,96%); aspect-ratio: 182/107; background: url("gateway.svg?v=1") no-repeat center / contain; }
++/* Shared device renders for the single-room and multi-room layouts. */
++.optics .op-hardware, .optics .op-device-art {
++	display: block;
++	width: min(136px,90%);
++	aspect-ratio: 4/3;
++	filter: drop-shadow(0 4px 4px rgba(25,42,76,.14));
++}
++.optics .op-hardware { background: url("g7615v2.webp") no-repeat center / contain; }
++.optics .op-device-art, .optics .op-node-icon {
++	background: url("satellite.webp") no-repeat center / contain;
++}
++.optics .op-device-art { background-size: 81% auto; background-position: center bottom; }
++.optics .op-branch:not(.op-ok) :is(.op-device-art,.op-node-icon) {
++	filter: grayscale(1);
++	opacity: .75;
++}
+ .optics .op-master strong { font-size: 16px; font-weight: 650; line-height: 1.4; }
+ .optics .op-master .op-tag { margin-top: 8px; }
+ .optics .op-tag {
+@@ -522,9 +537,12 @@
+ }
+ .optics .op-node-button:hover strong { color: var(--primary-fg); }
+ .optics .op-node-button > .op-icon { width: 15px; color: var(--note); justify-self: end; }
+-.optics .op-node-icon { width: 42px; height: 42px; border-radius: 12px; }
+-.optics .op-node-icon .op-icon { width: 22px; height: 22px; }
+-.optics .op-branch.op-ok .op-node-icon { color: var(--primary-fg); background: var(--primary-wash); }
++.optics .op-node-icon {
++	display: block;
++	width: 42px;
++	height: 42px;
++	filter: drop-shadow(0 2px 2px rgba(25,42,76,.13));
++}
+ .optics .op-room { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+ .optics .op-room strong { font-size: 16px; font-weight: 620; }
+ .optics .op-level { white-space: nowrap; color: var(--ink); font-size: 14px; font-weight: 500; }
+@@ -884,16 +902,6 @@
+ .zfttr-modal .zfttr-form .zfttr-actions { margin: 0; padding: 0; flex-wrap: wrap; }
+ .zfttr-modal .zfttr-form .zfttr-actions > * { min-width: 0; max-width: 100%; white-space: normal; }
+ 
+-.optics .op-room-tools {
+-	display: grid;
+-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+-	gap: 10px;
+-}
+-.optics .op-room-tools .op-button { padding: 0 6px; min-height: 44px; }
+-@media (max-width: 540px) {
+-	.optics .op-room-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+-	.optics .op-room-tools [data-op-key="report"] { grid-column: 1 / -1; }
+-}
+ .optics .op-editor > .op-notice { margin: 12px 0; }
+ .optics .op-editor > .op-notice[hidden] { display: none; }
+ .zfttr-modal .zfttr-advanced {
+@@ -909,3 +917,368 @@
+ }
+ .zfttr-modal .zfttr-advanced[open] { padding-bottom: 14px; }
+ .zfttr-modal .zfttr-advanced > small { display: block; margin: 12px 0; }
++
++/* FTTR uses the available LuCI column, including when the sidebar is open. */
++body[data-page^="admin-network-zte-fttr-"] #tabmenu,
++.zfttr-root, .optics:is(.op-fttr,.op-settings,.op-optical) {
++	width: 100%;
++	max-width: 1200px;
++	margin-inline: auto;
++}
++.optics:is(.op-fttr,.op-settings,.op-optical) {
++	--pad: 22px;
++	gap: 16px;
++}
++.optics .op-surface { border-radius: 14px; }
++.optics .op-workspace {
++	display: grid;
++	grid-template-columns: minmax(0,1fr) minmax(255px,26%);
++	gap: 16px;
++	align-items: start;
++}
++.optics .op-topology {
++	display: grid;
++	grid-template-rows: auto 1fr;
++	grid-template-columns: minmax(0,1fr);
++	align-self: stretch;
++}
++.optics .op-topology .op-head { margin: -4px 0 10px; }
++.optics .op-topology .op-head .op-button { min-height: 36px; }
++.optics .op-room-tools { padding-block: 21px 10px; }
++.optics .op-room-tools .op-head { margin-bottom: 11px; }
++.optics .op-room-tools .op-button {
++	justify-content: start;
++	width: 100%;
++	border: 0;
++	font-size: 15px;
++	font-weight: 500;
++	padding: 0;
++	gap: 13px;
++	min-height: 64px;
++}
++.optics .op-room-tools .op-button + .op-button {
++	background-image: linear-gradient(var(--line),var(--line));
++	background-position: right top;
++	background-repeat: no-repeat;
++	background-size: calc(100% - 48px) 1px;
++}
++.optics .op-room-tools .op-icon:first-child {
++	width: 36px;
++	height: 36px;
++	padding: 8px;
++	border-radius: 10px;
++	color: var(--primary-fg);
++	background: var(--primary-wash);
++}
++.optics .op-room-tools [data-op-key="dhcp"] .op-icon:first-child { color: var(--live); background: var(--live-wash); }
++.optics .op-room-tools [data-op-key="report"] .op-icon:first-child { color: var(--note); background: var(--mist); }
++.optics .op-room-tools .op-icon:last-child { margin-left: auto; width: 16px; color: var(--note); }
++.optics .op-access .op-head { margin-bottom: 10px; }
++.optics .op-access { padding-bottom: 6px; }
++.optics .op-editor > .op-row:not(:first-of-type) { border-top: 1px solid var(--line); }
++.optics .op-editor .op-head + .op-row { border: 0; }
++.optics.op-fttr .op-detail-grid { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 20px; }
++.optics.op-fttr .op-detail-grid .op-label { font-size: 13px; }
++.optics.op-fttr .op-detail-grid .op-value { font-size: 15px; }
++.optics.op-fttr .op-detail-grid .op-value .op-unit { font-size: 13px; }
++.optics .op-access .op-summary { min-height: 64px; }
++.optics .op-room-tools { display: grid; grid-template-rows: auto; grid-auto-rows: 1fr; align-self: stretch; }
++.optics .op-workspace.op-many .op-room-tools { align-self: start; }
++.optics .op-workspace .op-room-tools .op-head { margin-block: 4px 11px; }
++.optics .op-room-tools .op-button { height: 100%; }
++.optics .op-workspace.op-many { grid-template-columns: minmax(0,1fr); }
++.optics .op-workspace.op-many .op-room-tools { display: flex; padding: 6px 0; }
++.optics .op-workspace.op-many .op-room-tools .op-head { display: none; }
++.optics .op-workspace.op-many .op-button { justify-content: center; }
++.optics.op-fttr .op-metrics { flex: 1.85; margin: 0; padding: 0; border: none; }
++.optics.op-fttr .op-metrics .op-value { font-size: 20px; margin-top: 3px; }
++.optics.op-fttr .op-metrics .op-label { font-size: 13px; }
++.optics.op-fttr .op-metrics .op-field { padding: 0 12px; align-items: center; border-left: 1px solid var(--line); }
++.optics.op-fttr .op-heading-title { font-size: 19px; }
++.optics.op-fttr .op-heading .op-note { font-size: 13px; }
++.optics.op-fttr .op-hero .op-emblem { width: 44px; height: 44px; border-radius: 12px; }
++.optics.op-fttr .op-lead > .op-actions { gap: 8px; }
++.optics.op-fttr .op-summary { min-height: 58px; }
++.optics .op-tree { width: 100%; max-width: 820px; margin: auto; grid-template-columns: minmax(134px,24%) minmax(0,1fr); --span: clamp(16px,2.4cqw,33px); }
++.optics .op-master { background: none; }
++.optics .op-tree .op-node-button { gap: 10px; }
++.optics .op-tree .op-level { font-size: 13px; }
++.optics .op-tree .op-room strong { overflow-wrap: anywhere; }
++.optics .op-tree .op-node { border-radius: 12px; }
++.optics .op-tree .op-node:hover { background: var(--mist); }
++.optics .op-pair {
++	max-width: 680px;
++	grid-template-columns: minmax(0,1fr) 34% minmax(0,1fr);
++	position: relative;
++	column-gap: 0;
++}
++.optics .op-pair .op-master::after, .optics .op-pair .op-branch::after,
++.optics .op-pair .op-branch::before { display: none; }
++.optics .op-pair .op-master, .optics .op-pair .op-branch { padding: 0; }
++.optics .op-pair .op-branches { margin: 0; }
++.optics .op-pair .op-node {
++	position: relative;
++	background: transparent;
++	border-color: transparent;
++	box-shadow: none;
++	padding: 0;
++}
++.optics .op-pair .op-node:hover { background: var(--mist); border-color: var(--line); }
++.optics .op-pair .op-node-button, .optics .op-pair .op-master {
++	display: flex;
++	flex-direction: column;
++	align-items: center;
++	text-align: center;
++	gap: 3px;
++	padding: 8px 4px;
++}
++.optics .op-pair .op-room { align-items: center; gap: 3px; max-width: 100%; }
++.optics .op-pair .op-room strong { font-size: 16px; line-height: 1.4; }
++.optics .op-pair .op-node-button > .op-icon { display: none; }
++.optics .op-pair .op-room strong::after {
++	content: "";
++	display: inline-block;
++	height: 7px;
++	width: 7px;
++	border: solid var(--primary-fg);
++	border-width: 1.5px 1.5px 0 0;
++	transform: rotate(45deg);
++	margin: 0 2px 2px 6px;
++}
++.optics .op-pair .op-web { position: absolute; top: 3px; right: 3px; margin: 0; background: var(--paper); }
++.optics .op-pair .op-tag { margin: 6px 0 0; }
++.optics .op-pair .op-level { margin: 0; color: var(--note); font-weight: 400; }
++.optics .op-fiber {
++	position: relative;
++	display: grid;
++	place-items: center;
++	align-self: start;
++	margin-top: 71px;
++	height: 2px;
++	background: var(--edge);
++	color: var(--note);
++}
++.optics .op-fiber::before, .optics .op-fiber::after {
++	content: "";
++	position: absolute;
++	top: -4px;
++	left: 0;
++	width: 10px;
++	height: 10px;
++	border-radius: 50%;
++	background: var(--paper);
++	border: 2px solid var(--edge);
++}
++.optics .op-fiber::after { left: auto; right: 0; }
++.optics .op-fiber.op-connected { background: var(--wire); }
++.optics .op-fiber.op-connected::before, .optics .op-fiber.op-connected::after { border-color: var(--primary-fg); }
++.optics .op-fiber > span { position: absolute; text-align: center; font-size: 13px; }
++.optics .op-fiber .op-distance { bottom: 9px; }
++.optics .op-fiber .op-fiber-power { top: 10px; }
++@media (max-width: 640px) {
++	body[data-page^="admin-network-zte-fttr-"] #tabmenu .tabs {
++		display: grid;
++		grid-template-columns: repeat(auto-fit,minmax(66px,1fr));
++		padding-inline: 4px;
++	}
++	body[data-page^="admin-network-zte-fttr-"] #tabmenu .tabs li { text-align: center; font-size: 13px; }
++	body[data-page^="admin-network-zte-fttr-"] #tabmenu .tabs li a { display: block; padding-inline: 0; white-space: normal; }
++}
++@container (max-width: 980px) {
++	.optics.op-fttr .op-lead { display: grid; grid-template-columns: 44px minmax(0,1fr) auto; }
++	.optics.op-fttr .op-metrics { grid-column: 1/-1; grid-row: 2; border-top: 1px solid var(--line); padding-top: 15px; }
++	.optics.op-fttr .op-metrics > .op-field:first-child { border: 0; }
++	.optics .op-workspace { grid-template-columns: minmax(0,1fr); }
++	.optics .op-room-tools { display: flex; padding: 6px 0; }
++	.optics .op-room-tools .op-head { display: none; }
++	.optics .op-room-tools .op-button { min-height: 52px; justify-content: center; gap: 8px; }
++	.optics .op-room-tools .op-button + .op-button { background-position: left center; background-size: 1px 55%; }
++	.optics .op-room-tools .op-icon:last-child { display: none; }
++}
++@container (max-width: 800px) {
++	.optics.op-fttr .op-detail-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px 12px; }
++}
++@container (max-width: 790px) {
++	.optics .op-tree:not(.op-pair) { grid-template-columns: 138px minmax(0,1fr); --span: 18px; }
++	.optics.op-fttr .op-lead > .op-actions { grid-column: 3; }
++}
++@container (max-width: 620px) {
++	.optics .op-tree:not(.op-pair) { grid-template-columns: minmax(0,1fr); }
++	.optics.op-fttr .op-lead { gap: 10px; }
++	.optics.op-fttr .op-heading-title { font-size: 17px; }
++	.optics.op-fttr .op-metrics .op-field { padding: 0 3px; }
++	.optics.op-fttr .op-metrics .op-value { font-size: clamp(15px,4.5cqw,19px); }
++	.optics.op-fttr .op-metrics .op-label { font-size: 12px; }
++	.optics .op-workspace { gap: 12px; }
++	.optics .op-room-tools .op-button:not(.op-square) { flex-direction: column; padding: 6px 1px; gap: 5px; font-size: 13px; }
++	.optics .op-room-tools .op-icon:first-child { width: 30px; height: 30px; padding: 5px; }
++	.optics .op-pair { grid-template-columns: minmax(0,1fr); gap: 0; }
++	.optics .op-pair .op-room strong, .optics .op-pair .op-master strong { font-size: 14px; }
++	.optics .op-pair .op-hardware, .optics .op-device-art { width: 100%; grid-row: 1/3; grid-column: 1; }
++	.optics .op-device-art { background-position: center; background-size: 92% auto; }
++	.optics .op-topology .op-head .op-button { padding-inline: 8px; gap: 5px; font-size: 13px; }
++	.optics .op-pair .op-master, .optics .op-pair .op-node-button {
++		--art: clamp(51px,18cqw,76px);
++		display: grid;
++		align-items: center;
++		text-align: left;
++		grid-template-columns: var(--art) minmax(0,1fr) auto;
++		gap: 2px 8px;
++		padding: 7px 0;
++	}
++	.optics .op-pair .op-master { padding-inline: 1px; }
++	.optics .op-pair .op-tag { grid-column: 3; grid-row: 1/3; margin: 0; }
++	.optics .op-pair .op-room { grid-row: 1/3; grid-column: 2; align-items: start; }
++	.optics .op-pair .op-web { position: static; min-height: 38px; width: 30px; }
++	.optics .op-pair .op-fiber {
++		margin: 0 0 0 clamp(26px,9cqw,38px);
++		display: flex;
++		align-items: center;
++		justify-content: start;
++		height: auto;
++		gap: 5px 14px;
++		flex-wrap: wrap;
++		background: none;
++		padding: 10px 0 10px 17px;
++		border-left: 2px solid var(--edge);
++	}
++	.optics .op-pair .op-connected { border-color: var(--wire); }
++	.optics .op-pair .op-fiber::before { left: -5px; top: -2px; width: 8px; height: 8px; }
++	.optics .op-pair .op-fiber::after { left: -5px; top: auto; bottom: -2px; width: 8px; height: 8px; }
++	.optics .op-pair .op-fiber > span { position: static; font-size: 12px; text-align: left; }
++	.optics .op-summary-meta { font-size: 12px; }
++}
++@container (max-width: 520px) {
++	.optics.op-fttr .op-lead { grid-template-columns: minmax(0,1fr) auto; }
++	.optics.op-fttr .op-hero .op-emblem { display: none; }
++	.optics.op-fttr .op-lead > .op-actions { grid-column: 2; gap: 2px; }
++	.optics.op-fttr .op-actions .op-square { width: 34px; }
++	.optics.op-fttr .op-actions .op-primary { padding: 0 9px; font-size: 13px; }
++	.optics.op-fttr .op-actions .op-primary .op-icon { display: none; }
++}
++@container (max-width: 355px) {
++	.optics.op-fttr .op-heading-title { font-size: 15px; }
++	.optics.op-fttr .op-lead { gap: 6px; }
++	.optics.op-fttr .op-lead > .op-actions { gap: 0; }
++	.optics.op-fttr .op-actions .op-actions { gap: 0; }
++	.optics.op-fttr .op-actions .op-primary { padding-inline: 6px; }
++	.optics .op-room-tools .op-button:not(.op-square) { font-size: 12px; }
++	.optics .op-pair .op-tag { font-size: 11px; }
++	.optics.op-fttr .op-detail-grid .op-value { font-size: 14px; }
++}
++
++/* Stack settings in the same order regardless of the number of Mesh peers.
++   Keep the tab strip and form aligned on the settings route only. */
++body[data-page="admin-network-zte-fttr-provision"] #tabmenu,
++body[data-page="admin-network-zte-mesh"] #tabmenu,
++.optics.op-settings { max-width: 860px; }
++.optics.op-settings { --pad: 26px; gap: 20px; }
++.optics .op-basic .op-editor > .op-head { margin-bottom: 12px; }
++.optics .op-basic .op-editor > .op-row { min-height: 68px; }
++.optics .op-basic .op-save { padding-top: 20px; }
++.optics .op-basic .op-save .op-button { min-height: 42px; padding-inline: 20px; }
++.optics .op-wireless {
++	container-type: inline-size;
++	scroll-margin-top: 84px;
++	padding-bottom: 14px;
++}
++.optics .op-wireless:focus { outline: none; }
++.optics .op-wireless:focus-visible .op-title { color: var(--primary-fg); }
++.optics .op-wireless .op-head { margin: 0; flex-wrap: wrap; }
++.optics .op-wireless h3.op-title { width: auto; }
++.optics .op-radio-panel { display: grid; grid-template-columns: minmax(0,1fr); gap: 20px; }
++.optics .op-wireless p { padding: 0; margin: 0; color: var(--note); font: inherit; line-height: 1.65; }
++.optics .op-wireless h4, .optics .op-wireless .op-radio-more h3 {
++	border: none; background: none; padding: 0; margin: 0;
++	font-size: 15px; font-weight: 600; color: var(--ink);
++}
++.optics .op-wireless strong { color: var(--ink); font-size: 15px; font-weight: 600; }
++.optics .op-wireless .op-button { font-size: 14px; min-height: 42px; }
++.optics .op-radio-notice, .optics .op-radio-window {
++	background: var(--mist); border-radius: 11px; padding: 20px;
++	display: flex; align-items: center; gap: 16px;
++}
++.optics .op-radio-window { flex-wrap: wrap; justify-content: space-between; }
++.optics .op-radio-notice p { margin-top: 6px; }
++.optics .op-radio-icon {
++	width: 42px; height: 42px; flex: none; display: grid; place-items: center;
++	border-radius: 50%; color: var(--primary-fg); background: var(--paper);
++}
++.optics .op-radio-icon .op-icon { width: 23px; height: 23px; }
++/* Each band has a full row so long SSIDs never displace another field. */
++.optics .op-radio-bands { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; }
++.optics .op-radio-bands label {
++	display: grid; grid-template-columns: minmax(0,1fr) minmax(0,46%); align-items: center; gap: 12px;
++	color: var(--ink); font-size: 15px; font-weight: 500; padding: 0; margin: 0;
++}
++.optics .op-wireless select.cbi-input-select {
++	box-sizing: border-box; width: 100%; max-width: 345px; justify-self: end; padding-left: 10px; margin: 0;
++	min-width: 0; min-height: 42px; font-size: 14px; font-weight: 400;
++	color: var(--ink) !important; background-color: var(--paper) !important;
++	border: 1px solid var(--edge); border-radius: 8px; text-overflow: ellipsis;
++}
++.optics .op-wireless .op-radio-hint { margin-top: -10px; font-size: 13px; }
++.optics .op-radio-copy { margin-top: -8px; }
++.optics .op-radio-peers { padding: 0 16px; background: var(--mist); border-radius: 11px; }
++.optics .op-radio-peer {
++	display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center;
++	gap: 8px 14px; padding: 14px 0;
++}
++.optics .op-radio-peer + .op-radio-peer { border-top: 1px solid var(--line); }
++.optics .op-radio-id { display: grid; gap: 3px; }
++.optics .op-radio-id span, .optics .op-radio-peer p { font-size: 13px; color: var(--note); }
++.optics .op-radio-peer p { grid-column: 1/-1; }
++.optics .op-radio-tools {
++	border-top: 1px solid var(--line); padding-top: 12px;
++	display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start;
++}
++.optics .op-radio-more { grid-column: 1/-1; grid-row: 1; min-width: 0; }
++.optics .op-radio-more summary {
++	display: flex; align-items: center; gap: 10px; min-height: 42px; width: fit-content;
++	cursor: pointer; color: var(--ink); font-weight: 500; list-style: none;
++}
++.optics .op-radio-more summary::-webkit-details-marker { display: none; }
++.optics .op-radio-more summary::after {
++	content: ""; width: 7px; height: 7px; border: solid var(--note);
++	border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
++}
++.optics .op-radio-more[open] summary::after { transform: rotate(45deg); }
++.optics .op-radio-more summary:hover { color: var(--primary-fg); }
++.optics .op-radio-more p { font-size: 13px; margin-top: 12px; }
++.optics .op-radio-more h3 { margin-top: 22px; }
++.optics .op-wireless-actions {
++	grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 12px;
++}
++.optics .op-wireless-actions .op-button:not(.op-primary) {
++	border: none; background: transparent; padding: 0 8px; min-width: 44px; color: var(--note); font-weight: 500;
++}
++.optics .op-wireless-actions .op-button:first-child { color: var(--primary-fg); }
++.optics .op-wireless-actions .op-button:not(.op-primary):last-child { margin-right: -6px; }
++.optics .op-wireless-actions .op-button:not(.op-primary):hover { background: var(--primary-wash); color: var(--primary-fg); }
++
++@container (max-width: 620px) {
++	.optics .op-basic .op-editor > .op-row { min-height: 64px; }
++	.optics .op-basic .op-editor > .op-head { margin-bottom: 6px; }
++	.optics .op-basic .op-save { padding-top: 16px; }
++	.optics .op-wireless { padding-bottom: 10px; }
++	.optics .op-radio-bands label { grid-template-columns: 72px minmax(0,1fr); font-size: 14px; }
++	.optics .op-wireless select.cbi-input-select { max-width: 100%; }
++}
++@container (max-width: 410px) {
++	.optics .op-radio-panel { gap: 17px; }
++	.optics .op-radio-bands { gap: 12px; }
++	.optics .op-radio-bands label { grid-template-columns: 66px minmax(0,1fr); gap: 7px; }
++	.optics .op-radio-notice { padding: 16px; }
++	.optics .op-radio-icon { display: none; }
++	.optics .op-radio-peers { padding: 0 13px; }
++	.optics .op-radio-tools { padding-top: 8px; }
++	.optics .op-wireless-actions { gap: 8px; }
++}
++@container (max-width: 285px) {
++	.optics .op-radio-peer { grid-template-columns: minmax(0,1fr); gap: 12px; }
++	.optics .op-wireless-actions { gap: 2px; }
++	.optics .op-wireless-actions .op-button:not(.op-primary) { padding: 0 4px; }
++}
++@container (max-width: 220px) {
++	.optics .op-wireless-actions { grid-row: 2; grid-column: 1/-1; flex-wrap: wrap; }
++}

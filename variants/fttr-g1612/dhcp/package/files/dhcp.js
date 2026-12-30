@@ -7,6 +7,67 @@ var readStatus = rpc.declare({ object: 'luci.zte_fttr_dhcp', method: 'status', e
 var change = rpc.declare({ object: 'luci.zte_fttr_dhcp', method: 'change', params: ['action', 'confirm'], expect: { '': {} } });
 var readLeases = rpc.declare({ object: 'luci-rpc', method: 'getDHCPLeases', params: ['family'], expect: { '': {} } });
 
+// The diagnostic page loads independently of the FTTR overview. Keep its
+// styles in the view so no shared theme or additional stylesheet is required.
+var layout = [
+	'body[data-page="admin-network-zte-fttr-dhcp"] #tabmenu, #view .fttr-address {',
+	'  width:100%; max-width:1200px; margin-inline:auto; min-width:0; box-sizing:border-box;',
+	'}',
+	'#view .fttr-address {',
+	'  --fd-paper:#fff; --fd-soft:#f4f6fc; --fd-line:#e2e7f1; --fd-ink:#202c45; --fd-note:#586881;',
+	'  --fd-accent:#4c5be6; --fd-info:#3646bd; --fd-warn:#914800; --fd-amber:#fff5e3;',
+	'  display:grid; grid-template-columns:minmax(0,1fr); gap:16px; font-size:14px; line-height:1.6;',
+	'  text-align:left; overflow-wrap:anywhere; color:var(--fd-ink);',
+	'}',
+	'body[theme="dark"] #view .fttr-address, body.dark #view .fttr-address,',
+	'html[data-darkmode="true"] body:not([theme="light"]) #view .fttr-address {',
+	'  --fd-paper:#20283a; --fd-soft:#293448; --fd-line:#3b4964; --fd-ink:#ecf1fe; --fd-note:#b0bfd5;',
+	'  --fd-info:#b3bcff; --fd-warn:#ffd189; --fd-amber:#463626; color-scheme:dark;',
+	'}',
+	'.fttr-address *, .fttr-address *::before, .fttr-address *::after {box-sizing:border-box; min-width:0}',
+	'#view .fttr-address [hidden] {display:none!important}',
+	'#view .fttr-address :is(h2,h3,p) {padding:0; margin:0; color:inherit; border:0; box-shadow:none; background:none; line-height:1.55}',
+	'#view .fttr-address h2 {font-size:23px; font-weight:700}',
+	'#view .fttr-address h3 {font-size:17px; font-weight:650}',
+	'#view .fttr-address p {font-size:14px; color:var(--fd-note)}',
+	'#view .fttr-address .fd-card {padding:20px; background:var(--fd-paper); border:1px solid var(--fd-line); border-radius:14px}',
+	'#view .fttr-address .fd-card > * + * {margin-top:12px}',
+	'#view .fttr-address details.fd-card {padding-block:0}',
+	'#view .fttr-address details.fd-card[open] {padding-bottom:20px}',
+	'#view .fttr-address summary {padding:16px 0; font-size:15px; font-weight:600; cursor:pointer}',
+	'#view .fttr-address details[open] summary {border-bottom:1px solid var(--fd-line)}',
+	'.fttr-address .fd-stats {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:0}',
+	'.fttr-address .fd-stat {padding:12px 16px; background:var(--fd-soft); border-radius:12px; color:var(--fd-note)}',
+	'#view .fttr-address .fd-stat :is(dt,dd) {color:inherit; margin:0; padding:0; float:none; width:auto; line-height:1.5}',
+	'#view .fttr-address .fd-stat dt {font-weight:500; font-size:13px}',
+	'#view .fttr-address .fd-stat dd {font-size:25px; font-weight:650; font-variant-numeric:tabular-nums; color:var(--fd-info)}',
+	'#view .fttr-address .fd-stat.fd-alert dd {color:inherit}',
+	'#view .fttr-address p.fd-result {color:var(--fd-ink)}',
+	'#view .fttr-address .fd-alert {color:var(--fd-warn); background:var(--fd-amber); border-radius:12px; padding:12px 16px}',
+	'#view .fttr-address .fd-tools {display:flex; gap:10px; align-items:center; flex-wrap:wrap}',
+	'#view .fttr-address .fd-fields {display:flex; flex-wrap:wrap; gap:10px}',
+	'#view .fttr-address .fd-fields :is(input,select) {margin:0; min-width:0; max-width:100%; width:100%;',
+	'  flex:1 1 270px; height:40px; border:1px solid var(--fd-line); color:var(--fd-ink);',
+	'  background-color:var(--fd-paper); border-radius:10px; font-size:14px; text-overflow:ellipsis}',
+	'#view .fttr-address button.cbi-button {margin:0; min-height:38px; height:auto; padding:8px 16px;',
+	'  border:1px solid var(--fd-line)!important; background-color:var(--fd-soft)!important; border-radius:10px; box-shadow:none;',
+	'  color:var(--fd-ink)!important; line-height:1.4; font-size:14px; font-weight:600}',
+	'#view .fttr-address .fd-tools button:first-of-type {background-color:var(--fd-accent)!important; color:white!important; border-color:var(--fd-accent)!important}',
+	'#view .fttr-address button:enabled:hover {filter:brightness(.93)}',
+	'#view .fttr-address :focus-visible {outline:2px solid var(--fd-info); outline-offset:2px}',
+	'@media(max-width:640px) {',
+	'  body[data-page="admin-network-zte-fttr-dhcp"] #tabmenu .tabs {display:grid; grid-template-columns:repeat(auto-fit,minmax(66px,1fr)); padding-inline:4px}',
+	'  body[data-page="admin-network-zte-fttr-dhcp"] #tabmenu .tabs li {text-align:center; font-size:13px}',
+	'  body[data-page="admin-network-zte-fttr-dhcp"] #tabmenu .tabs li a {display:block; padding-inline:0; white-space:normal}',
+	'  #view .fttr-address .fd-card {padding-inline:14px}',
+	'  #view .fttr-address h2 {font-size:21px}',
+	'  .fttr-address .fd-stats {grid-template-columns:minmax(0,1fr); gap:6px}',
+	'  #view .fttr-address .fd-stat {display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px}',
+	'  #view .fttr-address .fd-stat dd {font-size:19px}',
+	'  #view .fttr-address button.cbi-button {padding-inline:12px; min-height:42px}',
+	'}'
+].join('\n');
+
 function deviceMac(value) {
 	var raw = String(value || '').trim().toUpperCase();
 	if (!/^(?:[0-9A-F]{2}[:-]){5}[0-9A-F]{2}$|^[0-9A-F]{12}$/.test(raw)) return '';
@@ -64,7 +125,7 @@ function leaseResult(first, current, mac) {
 
 function devicePanel(observation, current) {
 	var title = E('h3', {}, ['核对单台设备']);
-	if (!current) return E('div', {'class':'cbi-section'}, [title,
+	if (!current) return E('div', {'class':'fd-card'}, [title,
 		E('p', {}, ['暂时无法读取主机租约，请确认有查看 DHCP 租约的权限后刷新。'])]);
 	var first = observation.first || (observation.first = current);
 	var records = Object.assign({}, first.records, current.records);
@@ -79,11 +140,10 @@ function devicePanel(observation, current) {
 		choices.push(E('option', {value:mac}, [label]));
 	});
 	choices.push(E('option', {value:'manual'}, ['找不到设备？输入 MAC 地址']));
-	var style = 'box-sizing:border-box;max-width:calc(100% - 6px)';
-	var picker = E('select', {'class':'cbi-input-select','aria-label':'按设备查看主机租约',style:style,change:update}, choices);
-	var input = E('input', {type:'text','class':'cbi-input-text','aria-label':'设备 MAC 地址',style:style,
+	var picker = E('select', {'class':'cbi-input-select','aria-label':'按设备查看主机租约',change:update}, choices);
+	var input = E('input', {type:'text','class':'cbi-input-text','aria-label':'设备 MAC 地址',
 		placeholder:'例如 02:11:22:33:44:55', maxlength:17, autocomplete:'off', input:update});
-	var result = E('p', {style:'overflow-wrap:anywhere'}, []);
+	var result = E('p', {'class':'fd-result', 'aria-live':'polite'}, []);
 	function update() {
 		observation.choice = picker.value;
 		var manual = picker.value === 'manual';
@@ -96,7 +156,7 @@ function devicePanel(observation, current) {
 	picker.value = observation.choice || '';
 	input.value = observation.typed || '';
 	update();
-	return E('div', {'class':'cbi-section'}, [title, E('p', {}, [picker, input]), result,
+	return E('div', {'class':'fd-card'}, [title, E('p', {'class':'fd-fields'}, [picker, input]), result,
 		E('p', {}, ['本轮从本页首次读取租约开始。租约无法确认所在房间、上网状态或实际网关，请在设备上核对。'])]);
 }
 
@@ -138,14 +198,10 @@ function renderPanel(box, data, expanded, observation) {
 	}
 	var rows = [['从猫侧传来的申请', s.requests], ['发往从猫侧的应答', s.outbound], ['从猫侧传回的应答', s.inbound]];
 	var guardState = '从猫侧应答过滤 · 当前' + (labels[s.filter] || '未确认') + ' · 保存设置' + (labels[s.saved] || '未确认');
-	var advanced = E('details', {'class':'cbi-section', open:expanded ? 'open' : null}, [
-		E('summary', {style:'padding:1rem;cursor:pointer'}, ['高级设置 · 计数与过滤']),
+	var advanced = E('details', {'class':'fd-card', open:expanded ? 'open' : null}, [
+		E('summary', {}, ['高级设置 · 从猫侧应答过滤']),
 		E('h3', {}, ['临时计数 · ' + (labels[s.meter] || '未确认')]),
 		E('p', {}, ['仅统计 br-lan 与 fttr0 之间的 IPv4 DHCP 报文，不记录地址或内容。硬件转发、从猫内部流量和 IPv6 不在统计范围内。停止排查或重启后清零。']),
-		E('div', {'class':'table'}, rows.map(function(r) {
-			return E('div', {'class':'tr'}, [E('div', {'class':'td'}, [r[0]]),
-				E('div', {'class':'td'}, [active && r[1] != null ? String(r[1]) : '—'])]);
-		})),
 		E('h3', {}, ['从猫侧应答过滤']),
 		E('p', {}, [guardState + (s.dropped != null ? ' · 已拦截 ' + s.dropped + ' 个报文' : '')]),
 		E('p', {}, ['过滤只保护主机网桥，无法关闭从猫自己的 DHCP。若设备拿到从猫网关，请先检查从猫桥接模式和本地 DHCP。']),
@@ -162,19 +218,25 @@ function renderPanel(box, data, expanded, observation) {
 	var card = [E('h3', {}, [active ? '正在排查 · 所有房间合计' : '检查从猫下的设备能否获取地址'])];
 	if (active && s.bridged)
 		card.push(E('p', {}, ['让手机重新连接从猫的 Wi-Fi，或重新插拔电脑网线，再刷新查看结果。']));
-	card.push(E('p', {}, [diagnosis(s)]), E('p', {}, actions));
+	if (active)
+		card.push(E('dl', {'class':'fd-stats', 'aria-label':'本轮 DHCPv4 报文数'}, rows.map(function(r, i) {
+			return E('div', {'class':'fd-stat' + (i === 2 && r[1] > 0 ? ' fd-alert' : '')}, [
+				E('dt', {}, [r[0]]), E('dd', {}, [r[1] == null ? '—' : String(r[1])])
+			]);
+		})));
+	card.push(E('p', {'class':'fd-result', 'aria-live':'polite'}, [diagnosis(s)]), E('p', {'class':'fd-tools'}, actions));
 	if (s.filter !== 'off' || s.saved !== 'off')
-		card.push(E('p', {}, [guardState + (s.filter !== s.saved ? '。运行与保存设置不一致，请检查高级设置。' :
+		card.push(E('p', {'class':'fd-alert'}, [guardState + (s.filter !== s.saved ? '。运行与保存设置不一致，请检查高级设置。' :
 			s.filter === 'on' ? '。停止排查不会关闭过滤。' : '。请检查高级设置。')]));
-	var body = [E('h2', {}, ['FTTR 地址诊断']), E('div', {'class':'cbi-section'}, card)];
+	var body = [E('h2', {}, ['FTTR 地址诊断']), E('div', {'class':'fd-card'}, card)];
 	if (active) body.push(devicePanel(observation, data.leases));
 	else observation = {};
-	body.push(advanced);
+	body.push(E('style', {}, [layout]), advanced);
 	while (box.firstChild) box.removeChild(box.firstChild);
 	body.forEach(function(e) { box.appendChild(e); });
 }
 return view.extend({
 	load: loadState,
-	render: function(data) { var box = E('div', {}); renderPanel(box, data, false, {}); return box; },
+	render: function(data) { var box = E('div', {'class':'fttr-address'}); renderPanel(box, data, false, {}); return box; },
 	handleSave: null, handleSaveApply: null, handleReset: null
 });

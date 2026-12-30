@@ -25,7 +25,7 @@ function modal(omci_diag, online = true) {
     text = '';
     view.openOnuModal({ sn: 'TEST00000001', onu_id: 1, online, omci_diag, unis: [{port:1,link:true,speed_mbps:1000,vlan_id:0}] });
     assert.deepEqual(buttons, online ? ['重新注册（重测距）', '取消', '保存设置'] : ['取消', '保存设置']);
-    assert.match(text, /当前状态.*房间名称.*高级设置与诊断.*设备 SN.*加入白名单/);
+    assert.match(text, /当前状态.*房间名称.*加入白名单.*高级设置与诊断.*设备 SN/);
     assert.doesNotMatch(text, /能上网|可上网|网络正常|undefined|NaN|PRIVATE/);
     return text;
 }

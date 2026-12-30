@@ -1,6 +1,6 @@
 # G7615V2 构建与来源
 
-本次构建号为 `2026123006`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
+本次构建号为 `2026123007`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
 
 ## 锁定的源代码
 
@@ -16,9 +16,28 @@
 | QuickStart | [v0.18.0 对应源码](https://github.com/istoreos/quickstart/tree/96006d9c3930715ebae56ac8fdb0c1fc97370a6b) |
 | 网页终端 | [ttyd 1.7.7](https://github.com/tsl0922/ttyd/tree/1.7.7) 和[本项目修改](addons/ttyd/) |
 
-## 2026123006 的 FTTR 改动
+## 2026123007 的 FTTR 与 PON 改动
 
-[安装脚本](variants/fttr-g1612/install.sh)在光口界面准备和系统配置之后运行。它调用[组装脚本](variants/fttr-g1612/prepare-all.py)，核对输入文件后应用补丁。348 个已安装包中，zte-fttrd 升至 r38、luci-app-zte-fttr 升至 r15、zte-meshd 升至 r11、luci-app-zte-mesh 升至 r7、zte-fttr-dhcp-guard 升至 r3。wpad-basic-mbedtls 继续启用 WNM。构建时使用 umask 022，保证 uHTTPd 可以提供样式表和图标。
+[安装脚本](variants/fttr-g1612/install.sh)在光口界面准备和系统配置之后运行。[组装脚本](variants/fttr-g1612/prepare-all.py)校验输入，应用补丁并写入本地资源。构建时使用 umask 022，保证 uHTTPd 能提供静态文件。6 个相关软件包的 77 个输入文件可按[校验清单](buildinfo/fttr-packages.sha256)核对。
+
+| 软件包 | 版本 | 改动 |
+| --- | --- | --- |
+| luci-app-zte-fttr | 1.0.0-r16 | [组网设置](variants/fttr-g1612/service-ui/layout.patch)单列排列，常用开关默认显示。拓扑使用内嵌的[主光猫](variants/fttr-g1612/service-ui/devices/g7615v2.webp)和[通用从光猫](variants/fttr-g1612/service-ui/devices/satellite.webp)示意图。 |
+| luci-app-zte-mesh | 3.0.0-r8 | [无线管理](variants/fttr-g1612/mesh/packages/luci-app-zte-mesh/htdocs/luci-static/resources/view/zte-mesh/controller.js)并入组网设置，保留旧地址跳转和原有权限。两个频段各占一行。 |
+| luci-app-zte-pon | 3.0.0-r45 | [光口接入](variants/fttr-g1612/service-ui/pon-layout.patch)调整状态和设置布局，常用配置直接可见。 |
+| zte-fttr-dhcp-guard | 1.0.0-r4 | [地址诊断](variants/fttr-g1612/dhcp/package/files/dhcp.js)优化租约核对界面，网桥统计和应答过滤逻辑保持不变。 |
+
+[版本比对](variants/fttr-g1612/verify-candidate.py)确认 348 个软件包中只有以上 4 个版本发生变化。与 2026123006 相比，FIT、ARM64 Image、设备树、全部内核模块、默认配置、升级程序和服务均一致。保留 427 份内核补丁。根文件系统的内容变化限于 LuCI 资源、构建号和 APK 元数据。
+
+在 9 个旧版 ARM64 客户端的隔离副本上测试原生预检、手动和定时 OTA。使用模拟分区，拦截最终写入。另在[隔离网桥](variants/fttr-g1612/dhcp/test-netns.sh)核对 DHCP 统计与过滤，通过[网页资源检查](variants/fttr-g1612/service-ui/verify-assets.py)、[回环测试](variants/fttr-g1612/service-ui/test-arm64-web.sh)和浏览器模拟数据测试。尚未在实机上刷写本版。
+
+| 内容 | SHA-256 |
+| --- | --- |
+| sysupgrade | `b97ffdf11f39ee9b964e7e0b5ed39c4e3d5be30e5344dc70ee25445d60afc19e` |
+| 解压后的 ARM64 Image | `cca83b5d1dd97f669035514992beb1516c8f6ec0e3238d7bdc7c7d5547b4f75d` |
+| DTB | `021276ff250ac52d0aaa1833de84055ee0265ebf11a78eef6877779eed9bfb45` |
+
+### 沿用的 FTTR 服务与诊断
 
 - [光回传和端口诊断](variants/fttr-g1612/service-ui/health.patch)复用室内光口 BIP 计数，显示最近最多 60 秒的增量和实际采样时长。重新建立基线、采样中断超过 6 秒或突发信号过少时，等待重新采样。读取状态不调用会清零的 `onu_stats`。每台从猫独立记录失联和 MIB 上传或业务下发重试耗尽事件，服务重启后清空。ME 11 端口信息超过 90 秒显示待确认。浏览器按固定字段生成诊断报告，见[导出测试](variants/fttr-g1612/service-ui/test-health.mjs)。
 - [单台设备核对](variants/fttr-g1612/dhcp/package/files/dhcp.js)按 MAC 对比主路由的 IPv4 租约。租约覆盖主机各网络，无法据此确认房间或实际网关。报文计数仍按网桥汇总。
@@ -28,16 +47,6 @@
 - [组网界面](variants/fttr-g1612/service-ui/basic.patch)默认保留 FTTR 开关和保存按钮，复杂参数按需展开。[业务状态](variants/fttr-g1612/service-ui/service.patch)核对实际桥接、上次掉线原因和历史租约。
 - [无线控制器](variants/fttr-g1612/mesh/controller.patch)支持两个频段分别选择 LAN 配置，纯 WPA3 不自动回落。仅在管理员确认后的 60 秒内允许指定兼容节点申请所选网络的名称与密码。地址本身无法证明节点身份。收到同名网络报告也无法核验密码。手动引导依赖 AP 状态、无线能力和终端选择。主机发起引导还需 AP 开启 BSS Transition，见 [WNM 构建改动](variants/fttr-g1612/enable-wnm.sh)。
 - [地址诊断](variants/fttr-g1612/dhcp/package/files/dhcp.js)提供临时计数，统计主机软件桥可见的 DHCPv4 申请和两个方向的应答。可选[应答过滤](variants/fttr-g1612/dhcp/package/files/fttr-dhcp-guard)对全部从猫生效，仅在确认下游均不应提供 DHCPv4 时启用。统计和过滤均默认关闭。
-
-ARM64 Image 和设备树与 2026123005 逐字节相同，保留 XPCS 驱动和 427 份内核补丁。以下旧版章节中的摘要及实机记录仅适用于各自版本。
-
-| 内容 | SHA-256 |
-| --- | --- |
-| sysupgrade | `363c52cdf4ccfc34a3b53af513b2404187eb80bed9407324ecd62221a8e2dfcb` |
-| 解压后的 ARM64 Image | `cca83b5d1dd97f669035514992beb1516c8f6ec0e3238d7bdc7c7d5547b4f75d` |
-| DTB | `021276ff250ac52d0aaa1833de84055ee0265ebf11a78eef6877779eed9bfb45` |
-
-在 2026123005 和 2026123006 的隔离环境各通过 31 项原生升级预检。另用模拟从猫检查重试计数、端口速率及失联记录，使用隔离网桥验证地址统计和过滤，并用模拟数据测试页面布局和报告内容。未刷写设备。可在保留权限的解包根目录运行[静态资源检查](variants/fttr-g1612/service-ui/verify-assets.py)，在支持 bubblewrap 的 ARM64 Linux 上用[回环测试](variants/fttr-g1612/service-ui/test-arm64-web.sh)验证 9 个网页资源和 3 个只读接口。
 
 ## 2026123003 的客户端改动
 
