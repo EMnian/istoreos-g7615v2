@@ -1,0 +1,556 @@
+--- a/zte-fttrd/src/zte_fttrd.h
++++ b/zte-fttrd/src/zte_fttrd.h
+@@ -464,7 +464,81 @@
+ 	FTTR_OFFLINE_POWER,	/* it had sent a dying gasp */
+ };
+ 
++/* Passive, RAM-only history. All times are monotonic whole seconds.
++ * A quiet interval and an interval without valid BIP samples differ. */
++#define FTTR_HISTORY_SEC 60
++#define FTTR_BIP_GAP_SEC 6
++struct fttr_event {
++	int64_t sec;
++	uint16_t lost, timeout;
++};
++
++static inline void fttr_note_event(struct fttr_event *events, int64_t now, bool timeout)
++{
++	if (now <= 0)
++		return;
++	struct fttr_event *e = &events[now % FTTR_HISTORY_SEC];
++	if (e->sec != now)
++		*e = (struct fttr_event){ .sec = now };
++	uint16_t *n = timeout ? &e->timeout : &e->lost;
++	if (*n != UINT16_MAX)
++		++*n;
++}
++
++static inline void fttr_count_events(const struct fttr_event *events, int64_t now,
++				     uint32_t *lost, uint32_t *timeouts)
++{
++	*lost = *timeouts = 0;
++	for (unsigned i = 0; i < FTTR_HISTORY_SEC; i++) {
++		const struct fttr_event *e = &events[i];
++		if (e->sec > 0 && e->sec <= now && now - e->sec < FTTR_HISTORY_SEC) {
++			*lost += e->lost;
++			*timeouts += e->timeout;
++		}
++	}
++}
++
++/* Cumulative snapshots, not differences from an arbitrary web refresh.
++ * Only the existing OLT watcher produces data. Never call onu_stats here. */
++struct fttr_bip_history {
++	struct { int64_t sec; uint64_t total; } samples[FTTR_HISTORY_SEC + 1];
++	int64_t last;
++	uint64_t total;
++};
++
++static inline void fttr_bip_note(struct fttr_bip_history *h, int64_t now,
++				 uint32_t delta, bool baseline)
++{
++	if (baseline || h->last <= 0 || now < h->last || now - h->last > FTTR_BIP_GAP_SEC)
++		*h = (struct fttr_bip_history){0};
++	else
++		h->total += delta;
++	if (now <= 0)
++		return;
++	unsigned idx = now % (FTTR_HISTORY_SEC + 1);
++	h->samples[idx].sec = h->last = now;
++	h->samples[idx].total = h->total;
++}
++
++static inline uint32_t fttr_bip_recent(const struct fttr_bip_history *h, int64_t now,
++					uint64_t *delta)
++{
++	*delta = 0;
++	if (h->last <= 0 || now < h->last || now - h->last > FTTR_BIP_GAP_SEC)
++		return 0;
++	int64_t first = h->last;
++	for (unsigned i = 0; i <= FTTR_HISTORY_SEC; i++) {
++		int64_t sec = h->samples[i].sec;
++		if (sec > 0 && sec < first && now - sec <= FTTR_HISTORY_SEC) {
++			first = sec;
++			*delta = h->total - h->samples[i].total;
++		}
++	}
++	return (uint32_t)(h->last - first);
++}
++
+ struct fttr_uni_port {
++	int64_t observed_mono;
+ 	bool link_up;
+ 	uint32_t speed_mbps;
+ 	uint32_t max_speed_mbps;
+@@ -556,6 +630,7 @@
+ 	double olt_rx_dbm;	/* OLT burst RX power via 0x03022d + UX3326 */
+ 	double onu_rx_dbm;	/* ONU remote RX power via OMCI ME 263 */
+ 	double onu_tx_dbm;	/* ONU remote TX power via OMCI ME 263 */
++	int64_t optics_mono;
+ 	double onu_rx_raw_dbm;	/* ME 263 levels as the ONU sent them */
+ 	double onu_tx_raw_dbm;
+ 	bool onu_optical_fixed;	/* onu_rx/tx_dbm corrected from dBuW (onu_optical_fix) */
+@@ -644,6 +719,7 @@
+ 	int64_t los_mono;	/* the first of them */
+ 	int64_t gasp_mono;	/* dying gasp in this O5, 0 = none */
+ 	uint8_t offline_why;	/* enum fttr_offline_why */
++	struct fttr_event events[FTTR_HISTORY_SEC];
+ 	uint8_t last_offline_why;
+ 	int64_t last_offline_mono;	/* most recent loss of contact in this process */
+ 	/* Read by the poll since the last onu_stats call */
+@@ -880,6 +956,7 @@
+ 	bool urx_2x;		/* 1.244G upstream received with 2x oversampling */
+ 	uint8_t native_auto;	/* enum fttr_native_set, what urx_profile 'auto' is on this board */
+ 	uint8_t native_set;	/* enum fttr_native_set, in effect */
++	struct fttr_bip_history bip_history;
+ 	bool bip_watch_valid;
+ 	uint32_t bip_watch_prev;
+ 	uint32_t bip_watch_prev_sop;
+--- a/zte-fttrd/src/zx201_olt.c
++++ b/zte-fttrd/src/zx201_olt.c
+@@ -2839,6 +2839,9 @@
+ 		(void)zx201_onu_burst_read(ctx, o, NULL);
+ 		(void)zx201_onu_bip_read(ctx, o, NULL);
+ 	}
++	for (int p = 0; p < FTTR_MAX_UNIS; ++p)
++		o->unis[p].observed_mono = 0;
++	o->optics_mono = 0;
+ 	o->los_armed = false;
+ 	o->los_scans = 0;
+ 	o->gasp_mono = 0;
+@@ -3085,6 +3088,7 @@
+ 		ctx->bip_watch_prev_frm = frm;
+ 		ctx->bip_watch_online = online;
+ 		ctx->bip_watch_valid = true;
++		fttr_bip_note(&ctx->bip_history, mono_now, 0, true);
+ 		ctx->bip_watch_last_delta = 0;
+ 		ctx->bip_clean_since_mono = mono_now;
+ 		ctx->us_bad_ticks = 0;
+@@ -3109,9 +3113,13 @@
+ 	 */
+ 	if (frm_delta < 0x10000U && want > 0U && want < 0xe000U &&
+ 	    got <= want / 8U) {
++		ctx->bip_history = (struct fttr_bip_history){0};
+ 		ctx->us_bad_ticks = 0;
+ 		return;
+ 	}
++	/* No elapsed frames cannot establish an error-free interval. */
++	if (frm_delta)
++		fttr_bip_note(&ctx->bip_history, mono_now, delta, false);
+ 
+ 	if (delta == 0U) {
+ 		ctx->us_bad_ticks = 0;
+@@ -3501,6 +3509,7 @@
+ 		o->offline_why = gasp ? FTTR_OFFLINE_POWER : FTTR_OFFLINE_SILENT;
+ 	o->last_offline_why = o->offline_why;
+ 	o->last_offline_mono = fttr_mono_sec();
++	fttr_note_event(o->events, o->last_offline_mono, false);
+ }
+ 
+ /*
+--- a/zte-fttrd/src/omci_olt.c
++++ b/zte-fttrd/src/omci_olt.c
+@@ -810,9 +810,10 @@
+ 		cnt = 2U; /* conservative 2x1G fallback when MIB upload yielded no ME 11 */
+ 	onu->uni_count = cnt;
+ 	for (uint8_t p = 0U; p < cnt; p++) {
++		onu->unis[p].observed_mono = 0;
+ 		onu->unis[p].link_up = false;
+ 		onu->unis[p].speed_mbps = 0U;
+-		onu->unis[p].max_speed_mbps = 1000U;
++		onu->unis[p].max_speed_mbps = 0U;
+ 		onu->unis[p].vlan_id = (p == 3U && ctx->cfg.iptv_vlan > 0) ?
+ 				       ctx->cfg.iptv_vlan : 0U;
+ 	}
+@@ -1440,6 +1441,7 @@
+ 		}
+ 		/* The upload only refines the model; go on with the defaults */
+ 		if (o->prov_phase == OMCI_PROV_UPLOAD || o->prov_phase == OMCI_PROV_UPLOAD_NEXT) {
++			fttr_note_event(o->events, fttr_mono_sec(), true);
+ 			fprintf(stderr, "zte-fttrd: onu=%u MIB upload stopped at %u/%u\n",
+ 				o->onu_id, o->prov_step, o->prov_total);
+ 			if (o->diag.guard) {
+@@ -1473,6 +1475,7 @@
+ 			pending |= o->prov_phase != OMCI_PROV_IDLE;
+ 			continue;
+ 		}
++		fttr_note_event(o->events, fttr_mono_sec(), true);
+ 		fprintf(stderr, "zte-fttrd: onu=%u SN=%s OMCI timeout in phase %u step %u\n",
+ 			o->onu_id, o->sn, o->prov_phase, o->prov_step);
+ 		/* The run ends here, so its probe will not come */
+@@ -1655,7 +1658,7 @@
+ 				uint8_t oper = f.content[4];
+ 				uint8_t cfg = f.content[5];
+ 				uint32_t link_spd = 0U;
+-				uint32_t max_spd = 1000U;
++				uint32_t max_spd = 0U;
+ 				switch (cfg) {
+ 				case 0x01U: case 0x11U: link_spd = 10U; break;
+ 				case 0x02U: case 0x12U: link_spd = 100U; break;
+@@ -1672,10 +1675,11 @@
+ 				case 0x32U: max_spd = 2500U; break;
+ 				case 0x33U: max_spd = 5000U; break;
+ 				case 0x35U: max_spd = (link_spd > 2500U) ? link_spd : 2500U; break;
+-				default: max_spd = 1000U; break;
++				default: break;
+ 				}
+-				if (link_spd > max_spd)
+-					max_spd = link_spd;
++				if (max_spd && link_spd > max_spd)
++					max_spd = 0U; /* contradictory capability */
++				o->unis[p].observed_mono = oper <= 1U ? fttr_mono_sec() : 0;
+ 				o->unis[p].link_up = (oper == 0U);
+ 				o->unis[p].speed_mbps = (oper == 0U) ? link_spd : 0U;
+ 				o->unis[p].max_speed_mbps = max_spd;
+@@ -1692,6 +1696,7 @@
+ 			int16_t rx_raw = (int16_t)(((uint16_t)f.content[3] << 8) | f.content[4]);
+ 			int16_t tx_raw = (int16_t)(((uint16_t)f.content[5] << 8) | f.content[6]);
+ 
++			o->optics_mono = fttr_mono_sec();
+ 			o->onu_rx_raw_dbm = (double)rx_raw * 0.002;
+ 			o->onu_tx_raw_dbm = (double)tx_raw * 0.002;
+ 			omci_olt_optical_apply(ctx, o);
+--- a/zte-fttrd/src/zte_fttrd.c
++++ b/zte-fttrd/src/zte_fttrd.c
+@@ -657,6 +657,12 @@
+ 
+ 	blobmsg_add_u8(&b, "hw_ready", g_ctx.hw_ready);
+ 	blobmsg_add_u32(&b, "bip_errors", g_ctx.bip_watch_total);
++	uint64_t bip_recent;
++	uint32_t span = fttr_bip_recent(&g_ctx.bip_history, mono_now, &bip_recent);
++	if (g_ctx.bip_watch_valid && g_ctx.laser_on && g_ctx.hw_ready && span) {
++		blobmsg_add_u32(&b, "bip_span_s", span);
++		blobmsg_add_u64(&b, "bip_recent", bip_recent);
++	}
+ 	blobmsg_add_u32(&b, "bip_last_delta", g_ctx.bip_watch_last_delta);
+ 	blobmsg_add_u32(&b, "relocks", g_ctx.relocks);
+ 	blobmsg_add_u32(&b, "garbled_relights", g_ctx.garbled_relight_total);
+@@ -746,6 +752,8 @@
+ 		blobmsg_add_u32(&b, "drift_avg_pos", o->drift_avg_pos);
+ 		blobmsg_add_u32(&b, "drift_avg_neg", o->drift_avg_neg);
+ 		blobmsg_add_u8(&b, "dowi", o->drift_dowi);
++		blobmsg_add_u8(&b, "optics_current", o->online && o->optics_mono > 0 &&
++			mono_now >= o->optics_mono && mono_now - o->optics_mono <= 90);
+ 		blobmsg_add_double(&b, "olt_rx_dbm", o->olt_rx_dbm);
+ 		blobmsg_add_double(&b, "onu_rx_dbm", o->onu_rx_dbm);
+ 		blobmsg_add_double(&b, "onu_tx_dbm", o->onu_tx_dbm);
+@@ -757,6 +765,10 @@
+ 		}
+ 		blobmsg_add_u32(&b, "data_gem", o->data_gem);
+ 		blobmsg_add_u32(&b, "uptime_s", up_s);
++		uint32_t lost, timeouts;
++		fttr_count_events(o->events, mono_now, &lost, &timeouts);
++		blobmsg_add_u32(&b, "losses_60s", lost);
++		blobmsg_add_u32(&b, "timeouts_60s", timeouts);
+ 		blobmsg_add_string(&b, "auth_state", fttr_auth_state_name(o->auth_state));
+ 		blobmsg_add_u32(&b, "auth_status", o->auth_status);
+ 		blobmsg_add_string(&b, "auth_me", fttr_loid_me_name(o->auth_me));
+@@ -792,7 +804,9 @@
+ 			blobmsg_add_u32(&b, "port", (uint32_t)(p + 1));
+ 			blobmsg_add_u8(&b, "link", o->unis[p].link_up);
+ 			blobmsg_add_u32(&b, "speed_mbps", o->unis[p].speed_mbps);
+-			blobmsg_add_u32(&b, "max_speed_mbps", o->unis[p].max_speed_mbps ? o->unis[p].max_speed_mbps : 1000U);
++			blobmsg_add_u32(&b, "max_speed_mbps", o->unis[p].max_speed_mbps);
++			if (o->online && o->unis[p].observed_mono > 0 && mono_now >= o->unis[p].observed_mono)
++				blobmsg_add_u32(&b, "observed_age_s", (uint32_t)(mono_now - o->unis[p].observed_mono));
+ 			blobmsg_add_u32(&b, "vlan_id", o->unis[p].vlan_id);
+ 			blobmsg_close_table(&b, ut);
+ 		}
+--- a/luci-app-zte-fttr/root/usr/share/rpcd/ucode/luci.zte_fttr
++++ b/luci-app-zte-fttr/root/usr/share/rpcd/ucode/luci.zte_fttr
+@@ -614,6 +614,11 @@
+ 	}
+ 	if (type(wan_st) == 'object') {
+ 		up.wan_up = !!wan_st.up;
++		if (up.ethernet_wan && up.wan_up) {
++			const rate = trim(readfile('/sys/class/net/lan1/speed') || '');
++			if (rate in [ '10', '100', '1000', '2500' ])
++				up.speed_mbps = +rate;
++		}
+ 		up.wan_proto = wan_st.proto || '';
+ 		up.wan_ip = wan_st['ipv4-address']?.[0]?.address || '';
+ 	}
+@@ -761,14 +766,16 @@
+ 						state: clean_ascii(o.state || 'OFFLINE', 24),
+ 						offline_reason: (o.offline_reason in [ 'no_signal', 'power_off' ]) ? o.offline_reason : '',
+ 						distance_m: o.distance_m ?? 0,
+-						olt_rx_dbm: o.olt_rx_dbm,
+-						onu_rx_dbm: o.onu_rx_dbm,
+-						onu_tx_dbm: o.onu_tx_dbm,
+-						onu_optical_fixed: !!o.onu_optical_fixed,
++						olt_rx_dbm: (o.online && o.olt_rx_dbm != null && o.olt_rx_dbm > -39.5 && o.olt_rx_dbm < 0) ? o.olt_rx_dbm : null,
++						onu_rx_dbm: o.optics_current ? o.onu_rx_dbm : null,
++						onu_tx_dbm: o.optics_current ? o.onu_tx_dbm : null,
++						onu_optical_fixed: !!o.optics_current && !!o.onu_optical_fixed,
+ 						onu_rx_raw_dbm: o.onu_optical_fixed ? o.onu_rx_raw_dbm : null,
+ 						onu_tx_raw_dbm: o.onu_optical_fixed ? o.onu_tx_raw_dbm : null,
+ 						data_gem: o.data_gem,
+ 						uptime_s: o.uptime_s || 0,
++						losses_60s: o.losses_60s ?? null,
++						timeouts_60s: o.timeouts_60s ?? null,
+ 						unis: o.unis || [],
+ 						auth_state: clean_ascii(o.auth_state || 'open', 16),
+ 						auth_status: +(o.auth_status || 0),
+@@ -848,6 +855,8 @@
+ 				datapath: query_fttr_bridge(uci),
+ 				olt: {
+ 					hw_ready: !!daemon?.hw_ready,
++					bip_span_s: daemon?.bip_span_s ?? null,
++					bip_recent: daemon?.bip_recent ?? null,
+ 					laser_on: !!daemon?.laser_on,
+ 					calibrated: !!daemon?.calibrated,
+ 					cal_crc32: daemon?.cal_crc32 ? sprintf('0x%08x', daemon.cal_crc32) : '--',
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
+@@ -149,7 +149,102 @@
+ 	return E('div', form, [ title, hint, select, E('div', { 'class': 'zfttr-actions' }, [ save, feedback ]) ]);
+ }
+ 
++/* A missing ME 11 observation is not a disconnected cable. Do not carry a
++ * previous registration's rate through a new MIB upload or a stale poll. */
++function count(v) {
++	return Number.isSafeInteger(v) && v >= 0 ? v : null;
++}
++
++function ports(o) {
++	if (!o.online || o.blocked || !Array.isArray(o.unis)) return [];
++	var n = count((o.omci_diag || {}).uni_count);
++	return o.unis.slice(0, n == null ? 4 : Math.min(4, n)).filter(function(u) {
++		return u && count(u.port) > 0 && u.port <= 4;
++	});
++}
++
++function rate(u) {
++	var age = count(u.observed_age_s), mbps = count(u.speed_mbps);
++	if (age == null || age > 90) return ['状态待确认', 'muted'];
++	if (u.link === false || u.link === 0) return ['未连接', 'muted'];
++	if (u.link !== true && u.link !== 1) return ['状态待确认', 'muted'];
++	if ([10, 100, 1000, 2500, 5000, 10000].indexOf(mbps) < 0)
++		return ['已连接，速率待确认', 'muted'];
++	var low = count(u.max_speed_mbps) > mbps;
++	return [mbps + ' Mbps' + (low ? ' · 低于端口上限' : ''), low ? 'warn' : 'ok'];
++}
++
++function events(o) {
++	var lost = count(o.losses_60s), timeouts = count(o.timeouts_60s);
++	if (lost == null || timeouts == null) return '暂无记录';
++	return '失联 ' + lost + ' 次 · 下发超时 ' + timeouts + ' 次';
++}
++
++/* Only constrained numbers, flags and fixed labels reach the file. No raw
++ * configuration, names, logs, LAN addresses or upstream RPC errors. */
++function reportText(d, dhcp, mesh) {
++	function flag(v) { return v === true ? '是' : v === false ? '否' : '未知'; }
++	function num(v) { return count(v) == null ? '未知' : String(v); }
++	function power(v) { return Number.isFinite(v) && v > -39.5 && v < 50 ? v.toFixed(2) + ' dBm' : '未知'; }
++	function mode(v) { return v === 'on' ? '开启' : v === 'off' ? '关闭' : '未知'; }
++	var up = d.upstream_pon || {}, olt = d.olt || {};
++	var lines = [
++		'G7615V2 · FTTR 诊断快照  v1',
++		'采集时间（浏览器）  ' + new Date().toISOString(),
++		'FTTR 已启用  ' + flag((d.config || {}).enabled) + '    服务运行  ' + flag(d.service_running),
++		'电口 WAN（lan1）  ' + flag(up.ethernet_wan) + '    WAN 已连接  ' + flag(up.wan_up),
++		'电口协商速率（Mbps）  ' + num(up.speed_mbps) + '    上行 PON 在线  ' + flag(up.online),
++		'室内光口已接入 LAN  ' + flag((d.datapath || {}).in_br_lan),
++		'下行发光  ' + flag(olt.laser_on) + '    发光功率  ' + power(olt.laser_on ? olt.tx_dbm : null),
++		'全屋回传  ' + panel.backhaul(olt)[1] + '（光口统计，不能换算为 IP 丢包率）',
++		'地址排查  ' + mode(dhcp.meter) + '    高级过滤  ' + mode(dhcp.filter)
++	];
++	if (dhcp.meter === 'on')
++		lines.push('全屋 DHCPv4 累计（本次排查）  申请 ' + num(dhcp.requests) +
++			'    主机方向回复 ' + num(dhcp.outbound) + '    从猫方向回复 ' + num(dhcp.inbound));
++	lines.push('无线控制器已启用  ' + flag(mesh.enabled) + '    已就绪  ' + flag(mesh.ready) +
++		'    兼容直连节点 ' + (Array.isArray(mesh.nodes) ? mesh.nodes.filter(function(n) { return n && n.agent === true; }).length : '未知'));
++	lines.push('从猫按页面顺序编号。近 60 秒仅统计本次服务记录到的事件。');
++	(Array.isArray(d.onus) ? d.onus : []).forEach(function(o, index) {
++		var x = o.omci_diag || {};
++		lines.push('', '从猫 ' + (index + 1) + '    在线  ' + flag(o.online) + '    已隔离  ' + flag(o.blocked),
++			'近 60 秒  ' + events(o));
++		if (!o.online || o.blocked) return;
++		lines.push('在线秒数  ' + num(o.uptime_s) + '    从猫收光  ' + power(o.onu_rx_dbm) + '    主猫收光  ' + power(o.olt_rx_dbm),
++			'业务  ' + panel.nodeState(o)[0] + '    清单  ' + num(x.mib_received) + '/' + num(x.mib_total),
++			'拒绝次数  ' + num(x.rejected) + '    首个拒绝 ME  ' + num(x.reject_me) + '    返回码  ' + num(x.reject_result),
++			'桥口回读  ' + num(x.check_ok) + '/' + num(x.check_total) + '    不符  ' + num(x.check_mismatch));
++		ports(o).forEach(function(u) { lines.push('UNI ' + u.port + '    ' + rate(u)[0]); });
++	});
++	return lines.join('\n') + '\n';
++}
++
++function downloadReport() {
++	function optional(object, method) {
++		return rpc.declare({ object: object, method: method, expect: { '': {} } })()
++			.then(function(x) { return x || {}; }).catch(function() { return {}; });
++	}
++	return Promise.all([api.getDashboard(), optional('luci.zte_fttr_dhcp', 'status'),
++		optional('luci.zte_mesh', 'get_dashboard')]).then(function(result) {
++		if (!result[0] || !result[0].config) throw new Error('状态不可用');
++		var file = new Blob([reportText(result[0], result[1], result[2])], { type: 'text/plain;charset=utf-8' });
++		var url = URL.createObjectURL(file);
++		try {
++			var link = document.createElement('a');
++			link.href = url;
++			link.download = 'FTTR-' + Date.now() + '.txt';
++			document.body.appendChild(link);
++			try { link.click(); } finally { link.remove(); }
++		} finally {
++			window.setTimeout(function() { URL.revokeObjectURL(url); }, 30000);
++		}
++	}).catch(function() {
++		ui.addTimeLimitedNotification(null, E('p', {}, ['生成报告失败，请刷新组网状态后再试。']), 4500, 'danger');
++	});
++}
++
+ return view.extend({
++	downloadReport: downloadReport,
+ 	busy: false,
+ 	refreshSeq: 0,
+ 	selectedSn: '',
+@@ -178,10 +273,12 @@
+ 			'checked': onu.whitelisted ? 'checked' : null
+ 		});
+ 
+-		var uniRows = (onu.online && onu.omci_diag && onu.omci_diag.uni_count === 0 ? [] : (onu.unis || [])).map(function(u) {
++		var unis = ports(onu);
++		var uniRows = unis.map(function(u) {
++			var status = rate(u);
+ 			return E('tr', {}, [
+ 				E('td', {}, [ 'UNI ' + u.port ]),
+-				E('td', {}, u.link ? api.pill('ok', u.speed_mbps + ' Mbps') : api.pill('muted', '未连接')),
++				E('td', {}, api.pill(status[1], status[0])),
+ 				E('td', {}, [ u.vlan_id > 0 ? ('VLAN ' + u.vlan_id + '（仅备注）') : '未设置 VLAN' ])
+ 			]);
+ 		});
+@@ -215,6 +312,15 @@
+ 				E('div', { 'class': 'zfttr-form' }, [
+ 					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '当前状态'), E('strong', {}, [ connection ]) ]),
+ 					E('div', {}, [ advice ]),
++					(count(onu.losses_60s) != null || count(onu.timeouts_60s) != null) ?
++						E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '近 60 秒'), E('span', {}, [ events(onu) + '（打开时）' ]) ]) : '',
++					unis.length ? E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '有线网口'),
++						E('div', {}, unis.map(function(u) {
++							var status = rate(u);
++							return E('div', {}, [ 'UNI ' + u.port + ' · ', api.pill(status[1], status[0]) ]);
++						})) ]) : '',
++					unis.some(function(u) { return rate(u)[1] === 'warn'; }) ?
++						E('small', {}, [ '若对端也支持更高速率，请检查网线和对端网口。' ]) : '',
+ 					lastSeen ? E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '上次失联'), E('span', {}, [ lastSeen ]) ]) : '',
+ 					onu.web && onu.web.source === 'stock-lan' ? E('small', {}, [ onu.web.stale ?
+ 						'历史租约或转发表记录已过时，请重新核对管理地址。' : '管理地址按租约和主机名推测，请先核对设备。' ]) : '',
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/panel.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/panel.js
+@@ -293,6 +293,8 @@
+ 	var rx = o.online ? level(o.onu_rx_dbm) : null;
+ 	var model = o.model && name !== o.model ? o.model : validID(o) ? 'ONU ' + o.onu_id : '';
+ 	var desc = [model, distance(o)].filter(Boolean).join(' · ');
++	if (o.online && (o.losses_60s > 0 || o.timeouts_60s > 0))
++		desc = '近 60 秒' + (o.losses_60s > 0 ? '失联 ' + o.losses_60s + ' 次' : '下发超时 ' + o.timeouts_60s + ' 次');
+ 	var signal = rx == null ? '—' : api.fmtDbm(rx);
+ 	var button = el('button', 'op-node-button', [
+ 		el('span', 'op-node-icon', icon('router')),
+@@ -367,6 +369,23 @@
+ 	]);
+ }
+ 
++/* One BIP counter covers the whole indoor optical port. */
++function backhaul(o) {
++	var n = o.bip_recent, s = o.bip_span_s;
++	if (!o.hw_ready || !o.laser_on || !(o.online_count > 0) ||
++	    !Number.isSafeInteger(n) || n < 0 || !Number.isInteger(s) || s < 1 || s > 60)
++		return ['待采样', '暂无有效采样', 'muted'];
++	var detail = '近 ' + s + ' 秒 BIP 误码 ' + n + ' 次';
++	if (n > 0) return ['有误码', detail, 'warn'];
++	return [s >= 10 ? '未见误码' : '采样中', detail, s >= 10 ? 'ok' : 'muted'];
++}
++
++function wanLabel(up) {
++	if (up.wan_up !== true) return up.wan_up === false ? '未连接' : '待确认';
++	return [10, 100, 1000, 2500].indexOf(up.speed_mbps) === -1 ? '已连接' :
++		up.speed_mbps >= 1000 ? (up.speed_mbps / 1000) + ' Gbps' : up.speed_mbps + ' Mbps';
++}
++
+ function overview(view, data, container) {
+ 	data = data || {};
+ 	var cfg = data.config || {}, olt = data.olt || {}, dp = data.datapath || {}, up = data.upstream_pon || {};
+@@ -375,6 +394,7 @@
+ 	var available = data.supported === true && data.config;
+ 	var enabled = available && cfg.enabled === true;
+ 	var running = enabled && data.service_running !== false;
++	var quality = backhaul(olt);
+ 	var active = nodes.filter(function(o) { return o.online && !o.blocked; }).length;
+ 	var issues = nodes.filter(function(o) {
+ 		return !o.online || o.blocked || ['warn', 'err'].indexOf(nodeState(o)[1]) !== -1;
+@@ -387,14 +407,19 @@
+ 		if (issues.length > 2) hint += ' 等 ' + issues.length + ' 台需要关注';
+ 		if (svc[1] === 'ok') svc[1] = 'warn';
+ 	}
++	if (!hint && running && active && quality[2] === 'warn') {
++		hint = quality[1] + '，请观察是否持续增加。';
++		if (svc[1] === 'ok') svc[1] = 'warn';
++	}
+ 	var tools = box('op-actions', [controls(view, function() { return view.refresh(container); }),
+ 		available && jump('组网设置', 'provision', 'settings', 'op-primary')]);
+ 	var head = box('op-surface op-hero', [
+ 		summary('nodes', svc[0], svc[1], hint, tools),
+ 		running ? box('op-metrics', [
+ 				field('光链路在线', [String(active), el('span', 'op-total', ' / ' + nodes.length)]),
+-			field('下行发光功率', reading(olt.laser_on ? level(olt.tx_dbm) : null, 2, 'dBm')),
+-			field('上行转发', hw == null ? '—' : hw ? 'NPU 硬件' : 'CPU 软件')
++			up.ethernet_wan ? field('电口 WAN', wanLabel(up)) :
++				field('下行发光功率', reading(olt.laser_on ? level(olt.tx_dbm) : null, 2, 'dBm')),
++			field('全屋回传', active ? quality[0] : '待连接')
+ 		]) : null
+ 	]);
+ 	var content = [head];
+@@ -402,18 +427,26 @@
+ 		if (path.tone === 'warn' && running) content.push(alertLine(path.text));
+ 		if (running) {
+ 			content.push(topology(view, container, data, nodes));
+-			if (active) content.push(box('op-room-tools', [
+-				el('a', 'op-button', [icon('router'), '同步 Wi-Fi'], {
++			content.push(box('op-room-tools', [
++				active ? el('a', 'op-button', [icon('router'), '同步 Wi-Fi'], {
+ 					href: L.url('admin', 'network', 'zte-mesh'), 'data-op-key': 'mesh'
+-				}),
+-				jump('排查上网', 'dhcp', 'pulse')
++				}) : null,
++				active ? jump('排查上网', 'dhcp', 'pulse') : null,
++				action('下载诊断报告', 'file', function() {
++					if (view.exporting) return;
++					view.exporting = true;
++					return view.downloadReport().finally(function() { view.exporting = false; });
++				}, '', 'report')
+ 			]));
+ 		}
+ 		content.push(group([
+-			fold(view, 'traffic', 'pulse', '链路详情', '', [
++			fold(view, 'traffic', 'pulse', '链路详情', active ? quality[1] : '', [
+ 				box('op-detail-grid', [
+ 					field(up.ethernet_wan ? '电口 WAN · lan1' : '主网关 WAN', up.wan_up == null ? '—' : up.wan_up ? '已连接' : '未连接'),
+ 					field('上行 PON', up.ethernet_wan && !up.online ? '未连接 · 电口上网可不接' : up.online == null ? '—' : up.online ? (up.mode || 'PON').toUpperCase() + ' · 在线' : '未连接'),
++					field('全屋光回传', quality[1], '按室内光口统计，不能换算为 IP 丢包率'),
++					field('上行转发', hw == null ? '—' : hw ? 'NPU 硬件' : 'CPU 软件'),
++					up.ethernet_wan ? field('下行发光功率', reading(olt.laser_on ? level(olt.tx_dbm) : null, 2, 'dBm')) : null,
+ 					field('从光猫上行', path.text),
+ 					field('实际桥接', dp.in_br_lan == null ? '待确认' : dp.in_br_lan ? 'br-lan' : '未加入 br-lan'),
+ 					field('已保存的桥接', dp.configured_br_lan == null ? '待确认' : dp.configured_br_lan ? 'br-lan' : '未加入 br-lan'),
+@@ -763,6 +796,7 @@
+ return baseclass.extend({
+ 	boot: boot,
+ 	overview: overview,
++	backhaul: backhaul,
+ 	optical: optical,
+ 	settings: settings,
+ 	refreshSettings: refreshSettings,
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/zte-fttr.css
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/zte-fttr.css
+@@ -890,6 +890,10 @@
+ 	gap: 10px;
+ }
+ .optics .op-room-tools .op-button { padding: 0 6px; min-height: 44px; }
++@media (max-width: 540px) {
++	.optics .op-room-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++	.optics .op-room-tools [data-op-key="report"] { grid-column: 1 / -1; }
++}
+ .optics .op-editor > .op-notice { margin: 12px 0; }
+ .optics .op-editor > .op-notice[hidden] { display: none; }
+ .zfttr-modal .zfttr-advanced {

@@ -27,14 +27,14 @@ function profiles(selected) {
 		const lan = type(s.network) == 'array' ? (length(s.network) == 1 && s.network[0] == 'lan') : s.network == 'lan';
 		const radio = u.get_all('wireless', s.device);
 		if (!lan || !radio || radio.disabled == '1' || s.mode != 'ap' || s.disabled == '1' ||
-		    s.isolate == '1' || s.hidden == '1' || !length(s.ssid || '') || length(s.ssid) > 32 ||
+		    s.isolate == '1' || s.hidden == '1' || type(s.ssid) != 'string' || !length(s.ssid) || length(s.ssid) > 32 ||
 		    !(s.encryption in [ 'psk2', 'sae', 'sae-mixed' ]) || type(s.key) != 'string' ||
 		    length(s.key) < 8 || length(s.key) > 63)
 			return;
 		if (selected == null)
 			push(out, { id: s['.name'], ssid: s.ssid, device: s.device, encryption: s.encryption,
 				band: radio.band || '', btm: s.bss_transition == '1' });
-		else if (s['.name'] == selected)
+		else if (s['.name'] === selected)
 			push(out, { enabled: true, ssid: s.ssid, key: s.key, encryption: s.encryption,
 				hidden: false, band_mask: 0, is_backhaul: false });
 	});
@@ -66,8 +66,8 @@ function local_cells(profs, cells, sta_list) {
 			if (length(ap) != 1) continue;
 			const obj = 'hostapd.' + iface.ifname;
 			const s = b.call(obj, 'get_status', {});
-			if (!s || s.status != 'ENABLED' || s.ssid != ap[0].ssid || !opclass(+s.channel) ||
-			    !(s.freq >= 2412 && s.freq <= 5885)) continue;
+			if (!s || s.status != 'ENABLED' || s.ssid !== ap[0].ssid || !opclass(+s.channel) ||
+			    +s.freq != ((+s.channel < 15 ? 2407 : 5000) + 5 * +s.channel)) continue;
 			let addr = lc(s.bssid || '');
 			if (!valid_mac(addr)) {
 				const dev = b.call('network.device', 'status', { name: iface.ifname });
@@ -78,7 +78,7 @@ function local_cells(profs, cells, sta_list) {
 			const api = length(sig) == 1 && !!sig[0].bss_transition_request?.addr &&
 				!!sig[0].bss_transition_request?.neighbors;
 			const btm = api && ap[0].btm;
-			push(out, { bssid: addr, ssid: s.ssid, channel: +s.channel, api: api, btm: btm });
+			push(out, { bssid: addr, ssid: s.ssid, channel: +s.channel, auth: ap[0].encryption, api: api, btm: btm });
 			add_cell(cells, addr, { owner: 'local', ssid: s.ssid, channel: +s.channel, obj: obj });
 			if (!btm) continue;
 			const list = b.call(obj, 'get_clients', {});
@@ -92,6 +92,10 @@ function local_cells(profs, cells, sta_list) {
 	}
 	return out;
 }
+function recent_bss(p) {
+	const age = +(p.fttr_bss_age ?? 999);
+	return age >= 0 && age <= 45;
+}
 function check_radio(p, bit, cells) {
 	const job = +(p.fttr_requested || 0);
 	if (!(job & bit)) return '未选择';
@@ -100,7 +104,7 @@ function check_radio(p, bit, cells) {
 	if (p.fttr_incompatible & bit) return '不支持此方式，未发送';
 	if (!(p.fttr_sent & bit))
 		return p.fttr_ambiguous ? '频段不明确，未发送' : '尚未发送';
-	if (!(p.fttr_observed & bit) || +(p.fttr_bss_age ?? 999) > 45)
+	if (!(p.fttr_observed & bit) || !recent_bss(p))
 		return '已发送，待新报告';
 	const wanted = bit == 1 ? p.fttr_ssid2 : p.fttr_ssid5;
 	let reported = false, same = false;
@@ -110,7 +114,7 @@ function check_radio(p, bit, cells) {
 			+r.band == (bit == 1 ? 0 : 1));
 		if (length(rs) != 1) continue;
 		reported = true;
-		if (!length(wanted || '') || bd.ssid != wanted) continue;
+		if (!length(wanted || '') || bd.ssid !== wanted) continue;
 		same = true;
 		const ch = +rs[0].channel;
 		if (opclass(ch) && ((ch < 15) == (bit == 1)))
@@ -118,7 +122,35 @@ function check_radio(p, bit, cells) {
 	}
 	return same ? '新报告中名称一致' : reported ? '新报告中名称不符' : '已发送，未确认频段';
 }
-function snapshot() {
+// A live report can establish a name match, never the password or device identity.
+// Only the manually approved pair is eligible, never another AP with the same SSID.
+function recheck_pairs(n, p, local, cells, counts) {
+	if (p.fttr_requested || p.fttr_sent || p.fttr_nack) return;
+	n.reviews = [];
+	if (!recent_bss(p)) {
+		n.review_hint = '暂未收到最近 45 秒内的完整 Wi-Fi 报告。';
+		return;
+	}
+	for (let bd in (p.bss_detail || [])) {
+		if (!valid_mac(bd.bssid) || !valid_mac(bd.ruid) || counts[bd.bssid] != 1 ||
+		    !length(bd.ssid || '') || length(bd.ssid) > 32) continue;
+		const rs = filter(p.radios || [], (r) => r.ruid === bd.ruid);
+		if (length(rs) != 1 || !rs[0].band_verified || !rs[0].fttr_channel_recent) continue;
+		const ch = +rs[0].channel, band = +rs[0].band;
+		if (!opclass(ch) || band != (ch < 15 ? 0 : 1)) continue;
+		const aps = filter(local, (v) => v.ssid === bd.ssid && (v.channel < 15) == (band == 0));
+		if (length(aps) != 1 || counts[aps[0].bssid] != 1) continue;
+		const ap = aps[0];
+		const approved = bd.fttr_local === ap.bssid && bd.fttr_auth === ap.auth;
+		push(n.reviews, { bssid: bd.bssid, local: ap.bssid, ssid: bd.ssid, auth: ap.auth,
+			ruid: bd.ruid, band: band, channel: ch, approved: approved });
+		if (approved)
+			add_cell(cells, bd.bssid, { owner: p.al_mac, ssid: bd.ssid, channel: ch, only: ap.bssid });
+	}
+	if (!length(n.reviews))
+		n.review_hint = '缺少近期信道报告，或未找到唯一的同名同频主机 Wi-Fi。';
+}
+function snapshot(internal) {
 	const on = active();
 	const state = on ? net('status') : null;
 	const ready = !!state?.l2_ready;
@@ -127,8 +159,14 @@ function snapshot() {
 	const nodes = [], moves = [], stations = [];
 	const cells = {};
 	const local = ready ? local_cells(profs, cells, stations) : [];
-	for (let p in (peers?.peers || [])) {
-		if (!valid_mac(p.al_mac) || +(p.age_sec ?? 999) > 45) continue;
+	const counts = {};
+	for (let ap in local) counts[ap.bssid] = (counts[ap.bssid] || 0) + 1;
+	const live = filter(peers?.peers || [], (p) => valid_mac(p.al_mac) &&
+		+(p.age_sec ?? 999) >= 0 && +(p.age_sec ?? 999) <= 45);
+	for (let p in live)
+		for (let bd in (p.bss_detail || []))
+			if (valid_mac(bd.bssid)) counts[bd.bssid] = (counts[bd.bssid] || 0) + 1;
+	for (let p in live) {
 		const agent = !!(p.map_profile || p.cap_reported || p.wsc_provisioned || length(p.radios || []));
 		const direct = !!p.fttr_direct;
 		const n = { id: p.al_mac, model: p.model || '1905.1', port: p.rx_ifname || '',
@@ -141,6 +179,8 @@ function snapshot() {
 				'终端同意，仍需核对关联' : sprintf('终端拒绝，状态码 %d', +p.fttr_btm_status));
 		n.check2 = check_radio(p, 1, cells);
 		n.check5 = check_radio(p, 2, cells);
+		recheck_pairs(n, p, local, cells, counts);
+		if (!p.fttr_requested && !p.fttr_sta_recent) continue;
 		for (let sta in (p.stas || []))
 			if (valid_mac(sta.mac) && (sta.kv_flags & 2))
 				push(stations, { owner: p.al_mac, mac: sta.mac, bssid: sta.bssid });
@@ -151,11 +191,12 @@ function snapshot() {
 		const src = cells[sta.bssid];
 		if (!src || src.owner != sta.owner || owners[sta.mac] != 1) continue;
 		for (let addr, dst in cells) {
-			if (!dst || dst.ssid != src.ssid || addr == sta.bssid ||
+			if (!dst || dst.ssid !== src.ssid || addr == sta.bssid ||
+			    (src.only && src.only !== addr) || (dst.only && dst.only !== sta.bssid) ||
 			    (src.owner == 'local' && dst.owner == 'local')) continue;
 			push(moves, { dst_mac: src.owner, cur_bssid: sta.bssid, sta_mac: sta.mac,
 				target_bssid: addr, channel: dst.channel, opclass: opclass(dst.channel),
-				to: dst.owner, obj: src.obj || '' });
+				to: dst.owner, obj: internal === true ? (src.obj || '') : '' });
 		}
 	}
 	return { enabled: on, ready: ready, remaining: +(state?.pair_remaining || 0),
@@ -165,7 +206,7 @@ function cancel() {
 	return net('configure', { pair_sec: 0, bss_slots: [] });
 }
 const methods = {
-	get_dashboard: { call: snapshot },
+	get_dashboard: { call: function() { return snapshot(false); } },
 	set_enabled: {
 		args: { enabled: false },
 		call: function(req) {
@@ -198,20 +239,22 @@ const methods = {
 			for (let bit in [1, 2]) {
 				const id = bit == 1 ? a.profile2 : a.profile5;
 				if (!id) continue;
+				if (type(id) != 'string') return failure('无线配置无效');
 				const picked = profiles(id);
-				if (length(picked) != 1 || picked[0].ssid != (bit == 1 ? a.name2 : a.name5))
+				if (length(picked) != 1 || picked[0].ssid !== (bit == 1 ? a.name2 : a.name5))
 					return failure('所选 LAN 无线配置已变化，请刷新');
-				if (bit == 2 && id == a.profile2) {
-					slots[0].band_mask = 3;
-					continue;
-				}
 				picked[0].band_mask = bit;
 				push(slots, picked[0]);
 			}
 			if (!length(slots)) return failure('未选择配置');
-			if (length(slots) == 2 && slots[0].ssid == slots[1].ssid &&
-			    (slots[0].key != slots[1].key || slots[0].encryption != slots[1].encryption))
-				return failure('同名无线网络的密码和认证方式必须相同');
+			// Some agents send one WSC M1 for both bands. Collapse only two
+			// explicitly selected, byte-identical LAN credentials, never just names.
+			if (length(slots) == 2 && slots[0].ssid === slots[1].ssid) {
+				if (slots[0].key !== slots[1].key || slots[0].encryption !== slots[1].encryption)
+					return failure('同名无线网络的密码和认证方式必须相同');
+				slots[0].band_mask = 3;
+				pop(slots);
+			}
 			const result = net('configure', { pair_sec: 60, fttr_target: a.peer, wps_gate_1905: true,
 				proto_mode: 'easymesh_std', bss_slots: slots });
 			if (!result?.ok || !result?.pair_remaining)
@@ -224,11 +267,31 @@ const methods = {
 		}
 	},
 	cancel: { call: function() { return active() ? (cancel() || failure('服务未就绪')) : failure('未启用'); } },
+	recheck: {
+		args: { peer: '', bssid: '', local: '', ruid: '', band: 0, channel: 0, ssid: '', auth: '', confirm: false },
+		call: function(req) {
+			const a = req.args;
+			const s = snapshot();
+			const ns = filter(s.nodes, (n) => n.id === a.peer && n.agent);
+			if (!s.ready || s.remaining || a.confirm !== true || length(ns) != 1)
+				return failure('请结束同步并确认从猫身份');
+			const pairs = filter(ns[0].reviews || [], (v) => !v.approved &&
+				v.bssid === a.bssid && v.local === a.local && v.ruid === a.ruid &&
+				v.band === a.band && v.channel === a.channel && v.ssid === a.ssid && v.auth === a.auth);
+			if (length(pairs) != 1)
+				return failure('主机或从猫报告已变化，请刷新后重新核对');
+			const x = pairs[0];
+			const r = net('i1905_action', { cmd: 'fttr_recheck', dst_mac: a.peer, cur_bssid: x.bssid,
+				target_bssid: x.local, ruid: x.ruid, band: x.band, channel: x.channel,
+				ssid: x.ssid, auth: x.auth, confirm: true });
+			return r?.ok ? { ok: true } : failure('未能核对，报告可能已过期，请刷新');
+		}
+	},
 	steer: {
 		args: { sta: '', current: '', target: '', confirm: false },
 		call: function(req) {
 			if (req.args.confirm !== true) return failure('请确认本次引导');
-			const s = snapshot();
+			const s = snapshot(true);
 			const candidates = filter(s.moves, (m) => m.sta_mac == req.args.sta &&
 				m.cur_bssid == req.args.current && m.target_bssid == req.args.target);
 			if (s.remaining || length(candidates) != 1)

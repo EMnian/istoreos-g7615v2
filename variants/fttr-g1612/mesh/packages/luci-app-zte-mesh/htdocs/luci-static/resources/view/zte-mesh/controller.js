@@ -11,6 +11,7 @@ var status = method('get_dashboard', []);
 var enable = method('set_enabled', ['enabled']);
 var sync = method('sync', ['peer', 'profile2', 'profile5', 'name2', 'name5', 'confirm']);
 var cancelSync = method('cancel', []);
+var recheck = method('recheck', ['peer', 'bssid', 'local', 'ruid', 'band', 'channel', 'ssid', 'auth', 'confirm']);
 var steer = method('steer', ['sta', 'current', 'target', 'confirm']);
 
 function note(message, error) {
@@ -152,7 +153,7 @@ function renderPanel(s, panel, keepOpen) {
 				'2.4 GHz ' + (n.check2 || '未选择') + ' · 5 GHz ' + (n.check5 || '未选择'))]));
 		});
 		if (usable.length) {
-			extra.push(E('p', {}, ['名称核对只看发出配置后的新报告。只支持合并频段的设备请在两栏选择同一配置。纯 SAE 不自动降级，混合模式允许 WPA2。']));
+			extra.push(E('p', {}, ['主机两栏的名称、密码和认证方式都相同时会合并发送。纯 SAE 不自动降级，混合模式允许 WPA2。']));
 			extra.push(E('h3', {}, ['漫游引导']));
 			extra.push(E('p', {}, ['仅在名称核对成功且有信道和终端能力报告时提供同名 AP 建议。请确认目标网络的密码和认证模式一致。不会强制断开，最终由终端决定。']));
 			if (!(s.local || []).length)
@@ -162,7 +163,25 @@ function renderPanel(s, panel, keepOpen) {
 					ap.api ? '仅可作为目标。请在对应 AP 上手动启用 802.11v BSS 转换（bss_transition）。' :
 					'仅可作为目标。本机无线服务未提供 802.11v 引导接口。')]));
 			});
-			nodes.forEach(function(n) {
+			usable.forEach(function(n) {
+				if (!s.remaining && n.review_hint)
+					extra.push(E('p', {}, [n.id + ' · 暂不能重新核对。' + n.review_hint]));
+				(n.reviews || []).forEach(function(v) {
+					var desc = n.id + ' · ' + (v.band === 0 ? '2.4 GHz' : '5 GHz') + ' · ' + v.ssid;
+					if (v.approved) {
+						extra.push(E('p', {}, [desc + ' · 已手动核对，仅限本次运行。']));
+						return;
+					}
+					if (s.remaining) return;
+					extra.push(E('p', {}, [desc + ' · 已有同名 Wi-Fi。重启后可在这里恢复手动建议。 ',
+						button('重新核对', function() {
+							if (window.confirm(desc + '\n从猫 AP ' + v.bssid + ' ↔ 主机 AP ' + v.local +
+								'\n名称和地址不能证明身份，系统无法核对密码。请确认这是可信从猫，且两端密码和认证方式（' +
+								v.auth + '）相同。\n只恢复这对 AP 的手动建议，不会发送密码或切换终端。确认继续？'))
+								return run(recheck(n.id, v.bssid, v.local, v.ruid, v.band, v.channel, v.ssid, v.auth, true),
+									'已记录本次核对。仅在有可用终端报告时提供手动建议。');
+						})]));
+				});
 				if (n.last)
 					extra.push(E('p', {}, ['节点 ' + n.id + ' 最近一次引导 · ' + n.last]));
 			});

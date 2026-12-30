@@ -66,6 +66,49 @@ int main(void)
 	assert(a->last_offline_why == FTTR_OFFLINE_POWER);
 	zx201_onu_burst_reset(&ctx, a);
 	assert(a->last_offline_why == FTTR_OFFLINE_POWER && !a->offline_why);
+#ifdef FTTR_HISTORY_SEC
+	uint32_t lost, timeouts;
+	fttr_count_events(a->events, fttr_mono_sec(), &lost, &timeouts);
+	assert(lost == 1 && !timeouts);
+	fttr_count_events(a->events, fttr_mono_sec() + 60, &lost, &timeouts);
+	assert(!lost && !timeouts);
+	struct fttr_bip_history h = {0};
+	uint64_t delta;
+	assert(!fttr_bip_recent(&h, 7, &delta));
+	fttr_bip_note(&h, 7, 100U, true);
+	assert(!fttr_bip_recent(&h, 7, &delta));
+	for (int i = 8; i <= 80; ++i) {
+		fttr_bip_note(&h, i, 2U, false);
+		fttr_bip_note(&h, i, 1U, false);
+	}
+	for (int i = 0; i < 4; ++i)
+		assert(fttr_bip_recent(&h, 80, &delta) == 60 && delta == 180U);
+	assert(!fttr_bip_recent(&h, 87, &delta));
+	fttr_bip_note(&h, 87, 9999U, false);
+	assert(!fttr_bip_recent(&h, 87, &delta));
+	fttr_bip_note(&h, 89, 0U, false);
+	assert(fttr_bip_recent(&h, 89, &delta) == 2 && !delta);
+	fttr_bip_note(&h, 90, 9999U, true);
+	assert(!fttr_bip_recent(&h, 90, &delta));
+	/* Simulate the watcher, including the no-burst interval before O5 drops. */
+	bool changed = false;
+	ctx.native_set = FTTR_NATIVE_G7615V2;
+	ctx.bip_watch_valid = false;
+	ctx.relight_pending = false;
+	b->online = b->present = true;
+	b->blocked = false;
+	zx201_watch_upstream(&ctx, 100, &changed);
+	regs[ZX201_REG_DTX_SUPERCNT] += 100;
+	sop += 100;
+	zx201_watch_upstream(&ctx, 102, &changed);
+	assert(fttr_bip_recent(&ctx.bip_history, 102, &delta) == 2 && !delta);
+	regs[ZX201_REG_DTX_SUPERCNT] += 100;
+	zx201_watch_upstream(&ctx, 104, &changed);
+	assert(!fttr_bip_recent(&ctx.bip_history, 104, &delta));
+	assert(!changed);
+	puts("PASS: silent burst gap clears the display window before ONU leaves O5");
+	puts("PASS: 60-second event expiry, non-consuming BIP snapshots, stale data and new baselines");
+#endif
 	puts("PASS: degraded service blocks global relock and last signal loss survives registration");
 #endif
 	puts("PASS: 200 simulated seconds, two ONUs, no extra reset or relock");

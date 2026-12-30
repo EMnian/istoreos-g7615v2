@@ -258,6 +258,11 @@ int main(void)
 	assert(o->omci_uni_cnt == 1 && !o->omci_has_veip && nports == 4);
 	check_ports(GOOD);
 	assert(o->diag.mib_received == 403 && o->prov_tries == 1);
+#ifdef FTTR_HISTORY_SEC
+	uint32_t lost, timeouts;
+	fttr_count_events(o->events, fttr_mono_sec(), &lost, &timeouts);
+	assert(!lost && timeouts == 1);
+#endif
 	puts("PASS: 246/403 then 403/403, no stale data, no additional reset");
 
 	for (int fail = 0; fail < 4; ++fail) {
@@ -358,6 +363,26 @@ int main(void)
 	upload(403, 403, 1, true);
 	exhaust();
 	assert(o->diag.failed && o->omci_timeouts == 1 && !o->diag.mib_stopped);
+#ifdef FTTR_HISTORY_SEC
+	fttr_count_events(o->events, fttr_mono_sec(), &lost, &timeouts);
+	assert(!lost && timeouts == 1);
+	/* A successful ME 11 reply distinguishes an unknown rate from link down. */
+	o->telemetry_turn = 2;
+	assert(!omci_olt_poll_onu_telemetry(&ctx, o));
+	assert(ntohs(tx.me_class_be) == 11);
+	uint8_t attr[32] = {0, 0x46, 0, 0xff, 0, 0xff};
+	deliver(tx, attr);
+	assert(o->unis[0].observed_mono && o->unis[0].link_up && !o->unis[0].speed_mbps && !o->unis[0].max_speed_mbps);
+	attr[3] = 0x32;
+	attr[5] = 0x02;
+	deliver(tx, attr);
+	assert(o->unis[0].speed_mbps == 100 && o->unis[0].max_speed_mbps == 2500);
+	attr[4] = 0xff;
+	deliver(tx, attr);
+	assert(!o->unis[0].observed_mono);
+	puts("PASS: ME 11 unknown capability, unresolved operation and 100/2500 negotiation");
+	puts("PASS: retry exhaustion counted once per MIB or business timeout, independent of recovery");
+#endif
 	puts("PASS: mandatory rejection and ordinary configuration timeout keep r36 failure paths");
 	return 0;
 }

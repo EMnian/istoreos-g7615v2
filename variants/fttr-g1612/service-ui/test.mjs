@@ -106,6 +106,14 @@ const run = (overrides = {}, fields = {}) => {
     return JSON.parse(r.stdout);
 };
 const [active, dp, actions, success] = run();
+const stale = run({}, {onu_rx_dbm:-16,onu_tx_dbm:2,optics_current:false,olt_rx_dbm:-40})[0];
+assert.equal(stale.onu_rx_dbm,null);
+assert.equal(stale.onu_tx_dbm,null);
+assert.equal(stale.olt_rx_dbm,null);
+const recent = run({}, {onu_rx_dbm:-16,onu_tx_dbm:2,optics_current:true,losses_60s:0,timeouts_60s:3})[0];
+assert.equal(recent.onu_rx_dbm,-16);
+assert.equal(recent.losses_60s,0);
+assert.equal(recent.timeouts_60s,3);
 assert.equal(success, true);
 assert.deepEqual(actions, [{ cmd:'reboot_onu', onu_id:3 }]);
 for (const fields of [{sn:'TEST00000002'}, {blocked:true}, {online:false}, {onu_id:1}]) {

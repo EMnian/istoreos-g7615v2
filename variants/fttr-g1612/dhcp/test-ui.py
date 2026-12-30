@@ -69,12 +69,21 @@ with tempfile.TemporaryDirectory() as temp:
 subprocess.run(['node','-e',r"""
 const src = require('fs').readFileSync(process.argv[1], 'utf8');
 const assert = require('assert/strict');
-let write = false, approve = false, calls = [];
+let write = false, approve = false, calls = [], reads = 0, tick = 0;
+let leases = [];
 const s={bridged:true, meter:'off',saved:'off',filter:'off'};
 const E=(tag,props,kids)=>({tag,props,kids:kids||[],appendChild(el){this.kids.push(el)},removeChild(){this.kids.shift()},get firstChild(){return this.kids[0]}});
-const app=new Function('view','rpc','ui','L','window','E',src)(
- {extend:x=>x},{declare:m=>async(...a)=>{if(m.method=='status')return s;calls.push(a);return {ok:true}}},
- {createHandlerFn:(_,fn)=>fn,addNotification:()=>{}},{hasViewPermission:()=>write},{confirm:()=>approve},E);
+const app=new Function('view','rpc','ui','L','window','E','performance',src)(
+ {extend:x=>x},{declare:m=>async(...a)=>{
+   if(m.method=='status')return {...s};
+   if(m.object=='luci-rpc' && m.method=='getDHCPLeases') {
+     assert.deepEqual(a,[4]);reads++;
+     if(leases === 'denied') throw Error('access denied');
+     return {dhcp_leases:leases};
+   }
+   assert.equal(m.method,'change');calls.push(a);return {ok:true};
+ }},
+ {createHandlerFn:(_,fn)=>fn,addNotification:()=>{}},{hasViewPermission:()=>write},{confirm:()=>approve},E,{now:()=>tick});
 const buttons=t=>!t?.tag?[]:[...(t.tag=='button'?[t]:[]),...t.kids.flatMap(buttons)];
 (async()=>{
  const page=app.render(await app.load());
@@ -83,7 +92,7 @@ const buttons=t=>!t?.tag?[]:[...(t.tag=='button'?[t]:[]),...t.kids.flatMap(butto
  const box=app.render(await app.load());
  const click=name=>buttons(box).find(b=>b.kids[0]==name).props.click();
  const text=t=>JSON.stringify(t);
- const main=()=>box.kids[1], advanced=()=>box.kids[2];
+ const main=()=>box.kids[1], advanced=()=>box.kids.at(-1);
  assert.equal(advanced().tag,'details');assert.equal(advanced().props.open,null);
  assert(!text(main()).includes('过滤'));assert(!text(page).includes('开始排查'));
  assert.equal(buttons(advanced())[0].kids[0],'开启过滤');
@@ -106,5 +115,54 @@ const buttons=t=>!t?.tag?[]:[...(t.tag=='button'?[t]:[]),...t.kids.flatMap(butto
  assert.ok(!text(main()).includes('开始排查') && text(main()).includes('未确认'));
  assert.equal(buttons(advanced())[0].props.disabled,'disabled');
  console.log('PASS DHCP LuCI simple flow, read-only, advanced settings, confirm/cancel, mismatch and offline recovery');
+ const writesBefore = calls.length;
+ const mac='02:11:22:33:44:55', alt='02:11:22:33:44:56';
+ const phone={macaddr:mac,ipaddr:'192.168.100.47',expires:3600,hostname:'phone'};
+ const tablet={macaddr:alt,ipaddr:'192.168.100.48',expires:false,hostname:'phone'};
+ Object.assign(s,{meter:'off',bridged:true,filter:'off',saved:'off',requests:20,outbound:20,inbound:0});
+ write=false;reads=0;
+ const check=app.render(await app.load());
+ assert.equal(reads,0);assert(!text(check).includes('核对单台'));
+ const refresh=()=>buttons(check)[0].props.click();
+ const device=()=>check.kids[2];
+ const picker=()=>device().kids[1].kids[0];
+ const manual=()=>device().kids[1].kids[1];
+ const result=()=>device().kids[2].textContent;
+ const choose=value=>{const el=picker();el.value=value;el.props.change()};
+ const type=value=>{const el=manual();el.value=value;el.props.input()};
+ s.meter='on';leases='denied';await refresh();
+ assert(text(device()).includes('无法读取主机租约'));
+ assert(text(check.kids[1]).includes('核实实际拿到'));
+ leases=null;await refresh();assert(text(device()).includes('无法读取主机租约'));
+ leases=[phone,{...tablet,expires:0},{...phone,ipaddr:'192.168.4.999'},
+   {...phone,expires:-1},{...phone,macaddr:'ff:ff:ff:ff:ff:ff'},null];
+ await refresh();assert.equal(reads,3);assert.equal(picker().kids.length,3);
+ assert.equal(buttons(check).length,1);assert.equal(manual().hidden,true);
+ choose(mac);assert(result().includes('重连后刷新') && result().includes(phone.ipaddr));
+ tick+=30000;leases=[{...phone,expires:3570},tablet];await refresh();
+ assert.equal(picker().value,mac);assert(result().includes('未确认本轮是否续租'));
+ choose(alt);assert(result().includes('本轮新出现') && result().includes(tablet.ipaddr));
+ leases=[{...phone,expires:3600}];await refresh();
+ assert.equal(picker().value,alt);assert(result().includes('没有这个 MAC'));
+ choose(mac);assert(result().includes('更晚'));
+ leases=[{...phone,ipaddr:'192.168.100.70'}];await refresh();
+ assert(result().includes('192.168.100.70') && result().includes(phone.ipaddr));
+ leases=[phone, {...phone,ipaddr:'192.168.100.71'}];await refresh();
+ assert(result().includes('多条匹配租约'));
+ leases='denied';await refresh();
+ assert(text(device()).includes('无法读取主机租约') && !text(device()).includes(phone.ipaddr));
+ leases=[{...tablet,ipaddr:phone.ipaddr}];await refresh();
+ assert(result().includes('已查不到') && !result().includes(phone.ipaddr));
+ choose('manual');assert.equal(manual().hidden,false);
+ type('ff:ff:ff:ff:ff:ff');assert(result().includes('请填写'));
+ type(alt.replace(/:/g,'-'));assert(result().includes('本轮新出现'));
+ await refresh();assert.equal(picker().value,'manual');assert.equal(manual().value,alt.replace(/:/g,'-'));
+ assert(text(device()).includes('实际网关') && text(device()).includes('所在房间'));
+ s.meter='off';await refresh();assert(!text(check).includes('核对单台'));
+ s.meter='on';await refresh();assert.equal(picker().value,'');
+ choose(alt);assert(result().includes('重连后刷新'));await refresh();
+ assert(result().includes('未确认本轮是否续租'));
+ assert.equal(calls.length,writesBefore);
+ console.log('PASS device leases, MAC matching, comparison, expiry, ambiguity, missing ACL, no cross-device inference or extra writes');
 })().catch(e=>{console.error(e);process.exit(1)});
 """, view],check=True)

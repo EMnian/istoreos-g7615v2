@@ -141,6 +141,71 @@ assert_ok(!home().ok && !away().ok);
 peer.fttr_bss_age=0; peer.fttr_sent=3; peer.fttr_observed=3; peer.fttr_no_sae=0; peer.fttr_ssid5='test';
 assert_ok(run('steer',{confirm:true,sta:sta,current:a,target:b}).ok);
 assert_ok(logs[-1].args.channel==36 && logs[-1].args.opclass==115);
+// Two independent UCI sections with identical credentials must serve a dual-band M1.
+let saved = aps[3];
+aps[3] = { '.name':'lan1', network:'lan', mode:'ap', ssid:'test', device:'radio1',
+           key:'fixture-only', encryption:'sae-mixed' };
+const both = () => run('sync',{confirm:true,peer:a,profile2:'lan0',profile5:'lan1',name2:'test',name5:'test'});
+assert_ok(both().ok && rem==60 && logs[-2].args.fttr_target==a);
+assert_ok(length(logs[-2].args.bss_slots)==1 && logs[-2].args.bss_slots[0].band_mask==3);
+assert_ok(run('cancel').ok);
+let before = length(logs);
+aps[3].key = 'fixture-different';
+assert_ok(!both().ok);
+aps[3].key = 'fixture-only'; aps[3].encryption = 'sae';
+assert_ok(!both().ok && before==length(logs) && rem==0);
+aps[1].encryption = 'sae';
+assert_ok(both().ok && length(logs[-2].args.bss_slots)==1 && logs[-2].args.bss_slots[0].encryption=='sae');
+assert_ok(run('cancel').ok);
+aps[1].encryption = 'sae-mixed';
+aps[3] = saved;
+
+// Simulate daemon restart. Review only a single verified AP pair, never issue a
+// WSC, send a BTM, authorize a different BSSID or guess another frequency.
+peer.fttr_requested=0; peer.fttr_observed=0; peer.fttr_sent=0;
+peer.fttr_sta_recent=true;
+peer.radios[0].ruid=a; peer.bss_detail[0].ruid=a;
+peer.radios[1].ruid=b; peer.bss_detail[1].ruid=b;
+const args={confirm:true,peer:a,bssid:a,local:local_ap,ssid:'test',auth:'sae-mixed',ruid:a,channel:1,band:0};
+const review = () => run('recheck',args);
+before = length(logs);
+assert_ok(!length(dash().nodes[0].reviews) && !review().ok);
+peer.radios[0].fttr_channel_recent=true;
+peer.radios[1].fttr_channel_recent=true;
+assert_ok(length(dash().nodes[0].reviews)==1 && !dash().nodes[0].reviews[0].approved);
+assert_ok(!length(dash().moves) && !home().ok && !away().ok);
+for (let k,v in {confirm:false,peer:b,bssid:b,local:b,ssid:'changed',auth:'sae',ruid:b,channel:6,band:1}) {
+	const old = args[k]; args[k] = v; assert_ok(!review().ok); args[k] = old;
+}
+for (let k,v in {fttr_bss_age:46,fttr_direct:false,fttr_nack:true,fttr_requested:3,fttr_sent:1,age_sec:90}) {
+	const old = peer[k]; peer[k] = v; assert_ok(!review().ok); peer[k] = old;
+}
+rem=60; assert_ok(!review().ok); rem=0;
+peer.radios[0].band_verified=false; assert_ok(!review().ok); peer.radios[0].band_verified=true;
+peer.bss_detail[1].bssid=a; assert_ok(!review().ok); peer.bss_detail[1].bssid=b;
+assert_ok(length(logs)==before);
+send=false; assert_ok(!review().ok); send=true;
+assert_ok(review().ok && rem==0 && length(logs)==before+2);
+for (let log in [logs[-2],logs[-1]]) {
+	assert_ok(log.method=='i1905_action' && log.args.cmd=='fttr_recheck' &&
+		log.args.dst_mac==a && log.args.cur_bssid==a && log.args.target_bssid==local_ap &&
+		log.args.confirm===true && !exists(log.args,'key') && !exists(log.args,'bss_slots') &&
+		index(sprintf('%J',log),'fixture-only')<0);
+}
+assert_ok(!length(dash().moves));
+peer.bss_detail[0].fttr_local=local_ap; peer.bss_detail[0].fttr_auth='sae-mixed';
+assert_ok(dash().nodes[0].reviews[0].approved && !review().ok && length(dash().moves)==2);
+assert_ok(index(sprintf('%J',dash()),'fixture-only')<0 && index(sprintf('%J',dash()),'hostapd.')<0);
+assert_ok(home().ok && away().ok && !run('steer',{confirm:true,sta:sta,current:a,target:b}).ok);
+peer.fttr_sta_recent=false; assert_ok(!home().ok && away().ok); peer.fttr_sta_recent=true;
+peer.bss_detail[0].fttr_auth='sae'; assert_ok(!home().ok && !away().ok);
+peer.bss_detail[0].fttr_auth='sae-mixed';
+peer.bss_detail[0].fttr_local=b; assert_ok(!home().ok && !away().ok);
+peer.bss_detail[0].fttr_local=local_ap;
+peer.fttr_bss_age=-1; assert_ok(!home().ok && !away().ok); peer.fttr_bss_age=0;
+peer.radios[0].fttr_channel_recent=false; assert_ok(!home().ok && !away().ok);
+peer.radios[0].fttr_channel_recent=true;
+print('PASS: identical independent LAN profiles, mismatched auth/key refused, restart review requires fresh, explicit pair and cannot pair or steer on its own\n');
 peer.age_sec=99;
 assert_ok(!length(dash().nodes) && !sync().ok && !home().ok);
 assert_ok(run('set_enabled',{enabled:false}).ok && !dash().enabled && length(changes)==2);

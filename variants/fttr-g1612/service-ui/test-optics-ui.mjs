@@ -58,7 +58,7 @@ const room=(id,name,model,dist,level,online=true)=>({
     blocked:false, state:online?'OMCI_SYNCED':'OFFLINE', offline_reason:online?'':'power_off', service_open:online,
     auth_state:'open', whitelisted:true, data_gem:1024+id,
     onu_rx_dbm:level, olt_rx_dbm:level==null?null:level-.8, uptime_s:7713,
-    unis:[{port:1,link:online,speed_mbps:2500,vlan_id:0},{port:2,link:false}],
+    unis:[{port:1,link:online,speed_mbps:2500,vlan_id:0,observed_age_s:3},{port:2,link:false,observed_age_s:8}],
     web: online ? {ip:'192.0.2.'+(id+2),path:'/'} : {}
 });
 const preservedConfig={enabled:false,auto_bridge:false,hairpin:false,hw_upstream:false,onu_optical_fix:false,
@@ -77,6 +77,10 @@ function dashboard() {
         onus:[room(0,'客厅','G1612',8.6,-16.32),room(1,'书房','G1615',16.8,-18.65),room(2,'主卧','G1612',12.3,null,false)] };
     if(current==='normal') {
         d.upstream_pon.ethernet_wan=true;
+        d.upstream_pon.speed_mbps=1000;
+        Object.assign(d.olt,{bip_recent:0,bip_span_s:58});
+        Object.assign(d.onus[0],{losses_60s:1,timeouts_60s:2});
+        d.onus[0].unis[1]={port:2,link:true,speed_mbps:0,observed_age_s:2};
         d.onus[0].omci_settings={mode:'guard',eligible:true,occupied:false};
         d.onus[0].omci_diag={veip_profile:'off',guard:true,finished:true,mib_retried:true,first_received:246,first_total:403,
             mib_received:403,mib_total:403,mib_complete:true,uni_count:2,veip:true,rejected:1,reject_me:47,
@@ -149,6 +153,10 @@ function rpc(msg) {
             iface:{present:false},leases:[{hostname:'room',ip:'192.0.2.10',mac:'02:00:00:00:00:11'}],
             slaves:[{sn:'TEST00000000',onu_id:0,zwrt:false,kind:'stock',online:true,model:'G1612',mgmt_state:'stock',lan:{state:'found',address:'192.0.2.2'}}]};
         else {writes.push([method,args.payload]);data={ok:current!=='refuse',error:current==='refuse'?'未能保存租约':undefined};}
+    } else if(object==='luci.zte_fttr_dhcp' && method==='status') {
+        data={meter:'on',inbound:4,outbound:5,requests:7,filter:'off',hostname:'PRIVATE'};
+    } else if(object==='luci.zte_mesh' && method==='get_dashboard') {
+        data={enabled:true,ready:true,nodes:[{agent:true,ssid:'PRIVATE'}]};
     } else if(object==='luci.zte-pon') {
         const outputs={status_json:pon(),bind_context:{ok:true,pon_dev:'pon',wan:{exists:true,device:'eth0',proto:'dhcp'},firewall_wan_zone_exists:true},
             events,peers_json:{peers:[]},capture_omci_json:{total_captured:0,count:0,frames:[]},l2br_json:{}};
@@ -399,10 +407,30 @@ try {
     writes.length=0;
     await page('overview',390);
     await shot('overview-mobile');
+    assert.match(await read('.op-metrics'),/电口 WAN.*1 Gbps.*全屋回传.*未见误码/s);
+    await evaluate(`window.captured=[]; HTMLAnchorElement.prototype.click=function() {
+        if (this.download) fetch(this.href).then(r=>r.text()).then(t=>window.captured.push([this.download,t]));
+    }; true`);
+    await click(button('report'));
+    await until('window.captured.length===1');
+    const [file,txt]=await evaluate('window.captured[0]');
+    assert.match(file,/^FTTR-[0-9]+[.]txt$/);
+    assert.match(txt,/全屋回传  近 58 秒 BIP 误码 0 次/);
+    assert.match(txt,/从猫方向回复 4/);
+    assert.match(txt,/失联 1 次 · 下发超时 2 次/);
+    assert.match(txt,/UNI 2 +已连接，速率待确认/);
+    assert.doesNotMatch(txt,/PRIVATE|TEST00|192[.]0|客厅|书房|主卧|undefined|NaN|\b0 Mbps/);
+    assert.deepEqual(writes,[]);
+    writeFileSync(join(out,'sample-report.txt'),txt);
+    console.log('PASS rate, passive history and one-click redacted report without writes');
     const links=await evaluate('Array.from(document.querySelectorAll(".optics a")).filter(a=>a.checkVisibility()).map(a=>[a.innerText.trim(),a.getAttribute("href")])');
     for(const [label,path] of [['组网设置','/admin/network/zte-fttr/provision'],['同步 Wi-Fi','/admin/network/zte-mesh'],['排查上网','/admin/network/zte-fttr/dhcp']])
         assert(links.some(([text,url])=>text===label&&url.endsWith(path)),JSON.stringify(links));
     await click('.op-node-button');
+    await until(visible('#op-alias'));
+    assert.match(await read('#modal_overlay'),/有线网口.*速率待确认/s);
+    assert.doesNotMatch(await read('#modal_overlay'),/\b0 Mbps/);
+    await modalShot('room-status-390');
     await openAdvanced('normal');
     await modalShot('normal-advanced-390');
     const retrySelector='#modal_overlay details[data-optic=onu-advanced] button.zfttr-btn-danger';

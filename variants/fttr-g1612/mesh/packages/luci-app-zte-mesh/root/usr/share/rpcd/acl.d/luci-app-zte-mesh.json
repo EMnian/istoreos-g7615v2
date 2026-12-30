@@ -2,6 +2,6 @@
 	"luci-app-zte-mesh": {
 		"description": "G7615V2 EasyMesh controller",
 		"read": { "ubus": { "luci.zte_mesh": [ "get_dashboard" ] } },
-		"write": { "ubus": { "luci.zte_mesh": [ "set_enabled", "sync", "cancel", "steer" ] } }
+		"write": { "ubus": { "luci.zte_mesh": [ "set_enabled", "sync", "cancel", "recheck", "steer" ] } }
 	}
 }

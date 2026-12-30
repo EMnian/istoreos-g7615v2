@@ -23,7 +23,13 @@ def verify(archive, ucode):
         # Execute only the added policy branches with inert fixture structs.
         c = (daemon / 'src/zte_mesh_1905.c').read_text()
         t = (daemon / 'src/zte_mesh_transport.c').read_text()
+        acl = json.loads(next(ui.rglob('acl.d/luci-app-zte-mesh.json')).read_text())['luci-app-zte-mesh']
+        assert acl['read']['ubus'] == {'luci.zte_mesh': ['get_dashboard']}
+        assert acl['write']['ubus'] == {'luci.zte_mesh': ['set_enabled','sync','cancel','recheck','steer']}
         mock = (HERE / 'test-gate.c').read_text()
+        h = (daemon / 'src/zte_mesh_1905.h').read_text()
+        mock = mock.replace('/* REPORT */', h[h.index('struct i1905_peer_radio {'):h.index('struct i1905_peer {')])
+        mock = mock.replace('/* REVIEW */', t[t.index('static bool fttr_recent('):t.index('static int net_i1905_action(')])
         mock = mock.replace('/* PICK */', c[c.index('static bool fttr_complete_bss('):c.index('static void handle_controller_wsc_m1(')])
         mock = mock.replace('/* TX */', t[t.index('static bool fttr_tx_allowed('):t.index('static int l2_eth_tx_cb(')])
         opening = c[c.index('/* The standard controller borrows'):]

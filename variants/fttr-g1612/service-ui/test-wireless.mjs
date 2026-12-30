@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const [browser, base, packages, out] = process.argv.slice(2);
-assert(out, 'node tests/test-3005-ui.mjs <chrome> <extracted rootfs> <package/zte or overlay root> <out>');
+assert(out, 'node service-ui/test-wireless.mjs <chrome> <extracted rootfs> <package/zte or overlay root> <out>');
 
 const translation = {};
 for (const app of ['base','zte-pon']) {
@@ -37,6 +37,9 @@ const paths = {
 };
 const calls=[], writes=[], opened=[], issues=[];
 let current='normal';
+const laptop = {macaddr:'02:00:00:00:00:11',hostname:'笔记本',ipaddr:'192.168.100.13',expires:false};
+const phone = {macaddr:'02:00:00:00:00:21',hostname:'手机',ipaddr:'192.168.100.36',expires:3600};
+let leases=[laptop];
 function addr() {
     const a={bridged:true,meter:'on',requests:8,outbound:6,inbound:2,filter:'off',saved:'off',dropped:null};
     if(current==='off') Object.assign(a,{meter:'off',requests:null,outbound:null,inbound:null});
@@ -58,6 +61,13 @@ function mesh() {
         moves:[{dst_mac:'local',cur_bssid:'02:00:00:00:00:11',sta_mac:'02:00:00:00:00:45',
             target_bssid:'02:00:00:00:00:22',channel:11,opclass:81,to:'02:00:00:00:00:21'}]};
     if(current==='off') Object.assign(d,{enabled:false,ready:false,nodes:[],moves:[],local:[],profiles:[]});
+    if(current==='recheck'||current==='approved'){
+        d.moves=[];
+        Object.assign(d.nodes[0],{check2:'未选择',check5:'未选择',reviews:[{
+            local:'02:00:00:00:00:11',bssid:'02:00:00:00:00:22',ruid:'02:00:00:00:00:24',
+            band:0,channel:11,ssid:'Home-LAN',auth:'psk2',approved:current==='approved'
+        }]});
+    }
     if(current==='single') d.profiles.splice(1);
     if(current==='nodirect') d.nodes[0].direct=false;
     if(current==='pending') d.ready=false;
@@ -76,6 +86,10 @@ function rpc(msg) {
     const [,object,method,args]=msg.params;
     calls.push([object,method]);
     let data={};
+    if(object==='luci-rpc'&&method==='getDHCPLeases') {
+        assert.deepEqual(args,{family:4});
+        return leases===null ? result([6]) : result([0,{dhcp_leases:leases}]);
+    }
     if(object==='luci.zte_fttr_dhcp'||object==='luci.zte_mesh'){
         if(method==='status') data=addr();
         else if(method==='get_dashboard') data=mesh();
@@ -86,6 +100,7 @@ function rpc(msg) {
             if(method==='set_enabled') current=args.enabled?'normal':'off';
             if(method==='sync') current='pairing';
             if(method==='cancel') current='normal';
+            if(method==='recheck') current='approved';
         }
     }else if(object==='session'&&method==='access') data={access:current!=='readonly'};
     else if(object==='file'&&method==='list') data={entries:[]};
@@ -249,7 +264,8 @@ try {
         const buttons=await evaluate('Array.from(document.querySelectorAll("#view button")).filter(b=>!b.disabled).map(b=>b.innerText)');
         console.log(name+' readonly enabled controls',buttons);
         assert.deepEqual(buttons,['刷新']);
-        assert.equal(await evaluate('document.querySelectorAll("#view select:not([disabled])").length'),0);
+        // A read-only DHCP lease selector filters data in the browser, without changing configuration.
+        assert.equal(await evaluate('document.querySelectorAll("#view select:not([disabled])").length'),name==='dhcp'?1:0);
         await button('刷新');
         assert.deepEqual(writes,[]);
     }
@@ -279,10 +295,38 @@ try {
         assert((await read('#view')).includes(match));
         await shot('dhcp-'+scenario+'-390');
     }
+    async function selectLease(mac){
+        await evaluate('(()=>{const s=document.querySelector("#view select");s.value='+JSON.stringify(mac)+';s.dispatchEvent(new Event("change"))})()');
+    }
+    await page('dhcp',390,'readonly');
+    assert.equal(await evaluate('document.querySelector("#view input").checkVisibility()'),false);
+    await selectLease('manual');
+    await evaluate('(()=>{const s=document.querySelector("#view input");s.value='+JSON.stringify(phone.macaddr)+';s.dispatchEvent(new Event("input"))})()');
+    assert((await read('#view')).includes('没有这个 MAC'));
+    await check('dhcp-manual',390);await shot('dhcp-manual-390');
+    leases=[phone,laptop];await button('刷新');await until(query('本轮新出现'));
+    await selectLease(phone.macaddr);
+    leases=null;await button('刷新');await until(query('暂时无法读取主机租约'));
+    assert(!(await read('#view')).includes(phone.ipaddr));await shot('dhcp-noacl-390');
+    assert.deepEqual(writes,[]);
+    leases=[laptop];
     await page('dhcp',390,'off');
+    assert.equal(await evaluate('document.querySelectorAll("#view select").length'),0);
     await button('开始排查');await until(query('刷新看结果'));
     await shot('dhcp-waiting-390');
+    leases=[laptop,phone];
     current='ok';await button('刷新看结果');await until(query('核实实际拿到'));
+    await selectLease(phone.macaddr);
+    assert((await read('#view')).includes(phone.ipaddr+'。本轮新出现'));
+    for (const width of [320,1096,390]) {
+        await size(width);await check('dhcp-device',width);await shot('dhcp-device-'+width);
+    }
+    await selectLease(laptop.macaddr);
+    assert((await read('#view')).includes('未确认本轮是否续租'));
+    leases=[{...laptop,ipaddr:'192.168.100.42'},phone];
+    await button('刷新看结果');await until(query('192.168.100.42'));
+    assert((await read('#view')).includes(laptop.ipaddr));
+    await shot('dhcp-changed-390');
     await advanced();
     await button('开启过滤'); assert.equal(writes.length,1);
     await button('开启过滤',true); await until(query('关闭过滤'));
@@ -290,6 +334,8 @@ try {
     await button('关闭过滤'); assert.equal(writes.length,2);
     await button('关闭过滤',true); await until(query('开启过滤'));
     await button('停止并清零'); await until(query('开始排查'));
+    assert.equal(await evaluate('document.querySelectorAll("#view select").length'),0);
+    console.log('PASS per-device DHCP lease comparison, manual lookup, read-only and unavailable RPC.');
     assert.deepEqual(writes.map(([m,a])=>[m,a.action,a.confirm]),[['change','start',false],['change','protect',true],['change','release',true],['change','stop',false]]);
     console.log('PASS DHCP diagnostics, advanced guard controls and 4 simulated RPCs, cancelled confirmations send nothing.');
     await page('controller',390,'off');
@@ -307,6 +353,19 @@ try {
     assert.deepEqual(writes.slice(4).map(v=>v[0]),['set_enabled','sync','cancel','steer','set_enabled']);
     assert.deepEqual(opened,[]);
     console.log('PASS dual-band selection, node sync confirmation, close window, steering confirmation and controller toggle via mock RPC.');
+    await page('controller',390,'recheck');
+    assert(!(await evaluate(visible('重新核对'))));
+    await advanced();await shot('recheck-390');
+    await size(320); await check('recheck',320);
+    const prior=writes.length;
+    await button('重新核对');
+    assert.equal(writes.length,prior);
+    assert.match(await evaluate('window.confirmMessage'),/不会发送密码/);
+    await button('重新核对',true);await until(query('已手动核对'));
+    assert.deepEqual(writes.slice(prior),[['recheck',{peer:'02:00:00:00:00:21',bssid:'02:00:00:00:00:22',
+        local:'02:00:00:00:00:11',ruid:'02:00:00:00:00:24',band:0,channel:11,ssid:'Home-LAN',auth:'psk2',confirm:true}]]);
+    assert(!(await evaluate(visible('重新核对'))));
+    console.log('PASS optional session-only AP recheck, cancellation and confirmation without sync or steering.');
     writeFileSync(join(out,'checks.json'),JSON.stringify({packages,paths,issues,writes},null,2));
     assert.deepEqual(issues,[]);
     if (failures.length) throw Error(failures.join('\n'));
