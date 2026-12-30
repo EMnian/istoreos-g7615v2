@@ -1,59 +1,106 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Run only the application-level target and timeout checks. No frames or keys.
+// Exercise the production selection and safety branches without a device.
 #include <assert.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
-enum { PROTO_MODE_EASYMESH_STD = 3 };
-struct slot { bool enabled; char key[1]; };
-struct model {
+enum { PROTO_MODE_EASYMESH_STD = 3, WSC_MSG_M1 = 4, WSC_MSG_NACK = 14,
+       I1905_MAX_RADIOS = 3, I1905_MAX_PEER_BSSIDS = 8,
+       CMDU_AP_AUTOCONFIG_WSC = 9, CMDU_AP_AUTOCONFIG_RENEW = 10 };
+struct slot { bool enabled; char key[1]; uint8_t band_mask; uint16_t wsc_auth; };
+struct fttr_sync_report { uint8_t sent, observed, no_sae, incompatible; bool ambiguous; };
+struct model_peer { struct fttr_sync_report fttr; };
+struct i1905_ctx {
 	int64_t pair_until_mono;
 	bool is_controller, wps_gate_1905;
 	int proto_mode, bss_count;
-	uint8_t fttr_target[6];
-	struct slot fttr_profile, bss[1];
+	uint8_t fttr_target[6], fttr_count, wsc_sess[16];
+	struct slot fttr_profile[2], bss[2];
 };
-static struct model g_i1905;
+static struct i1905_ctx g_i1905;
 static int64_t g_pair_until_mono;
 static int called;
 static const uint8_t target[6] = { 2,0,0,0,0,1 };
 static const uint8_t other[6] = { 2,0,0,0,0,2 };
+static void zm_memzero_explicit(void *p, size_t size) { memset(p, 0, size); }
 /* CLOSE */
-static void select_node(struct model *ctx, const uint8_t *peer_al, int64_t now_mono, bool peer)
+/* PICK */
+/* TX */
+static void select_node(struct i1905_ctx *ctx, const uint8_t *peer_al,
+			int64_t now_mono, struct model_peer *peer, uint8_t rf)
 {
+	struct { uint8_t rf_bands; } m1 = { rf };
 	/* SELECT */
-	called++;
+	called = ctx->bss[0].key[0];
 }
-static void dispatch(struct model *ctx, const uint8_t *src_mac, const uint8_t *al,
-		     int64_t now_mono, bool peer)
+static void dispatch(struct i1905_ctx *ctx, const uint8_t *src_mac, const uint8_t *al,
+		     int64_t now_mono, struct model_peer *peer, uint8_t rf)
 {
+	uint8_t mtype = WSC_MSG_M1;
 	/* OPEN */
-	select_node(ctx, al, now_mono, peer);
+	select_node(ctx, al, now_mono, peer, rf);
 	ctx->bss_count = 0;
 	memset(ctx->bss, 0, sizeof(ctx->bss));
 }
 int main(void)
 {
-	struct model *s = &g_i1905;
+	struct i1905_ctx *s = &g_i1905;
+	struct model_peer peer = {0};
 	s->proto_mode = PROTO_MODE_EASYMESH_STD;
 	s->is_controller = s->wps_gate_1905 = true;
 	s->pair_until_mono = 60;
-	s->fttr_profile.enabled = true;
-	s->fttr_profile.key[0] = 1;
+	s->fttr_count = 2;
+	s->fttr_profile[0] = (struct slot){true, {1}, 1, 0x0020};
+	s->fttr_profile[1] = (struct slot){true, {2}, 2, 0x0040};
 	memcpy(s->fttr_target, target, 6);
-	dispatch(s, other, target, 1, true);
-	dispatch(s, target, other, 1, true);
-	dispatch(s, target, target, 60, true);
-	dispatch(s, target, target, 59, false);
+	dispatch(s, other, target, 1, &peer, 1);
+	dispatch(s, target, other, 1, &peer, 1);
+	dispatch(s, target, target, 60, &peer, 1);
+	dispatch(s, target, target, 59, NULL, 1);
 	s->wps_gate_1905 = false;
-	dispatch(s, target, target, 59, true);
+	dispatch(s, target, target, 59, &peer, 1);
 	assert(!called);
 	s->wps_gate_1905 = true;
-	dispatch(s, target, target, 59, true);
+	dispatch(s, target, target, 59, &peer, 3);
+	dispatch(s, target, target, 59, &peer, 0);
+	dispatch(s, target, target, 59, &peer, 4);
+	assert(!called && peer.fttr.ambiguous);
+	dispatch(s, target, target, 59, &peer, 1);
 	assert(called == 1);
+	dispatch(s, target, target, 59, &peer, 2);
+	assert(called == 2);
+	s->fttr_count = 1;
+	called = 0;
+	dispatch(s, target, target, 59, &peer, 2);
+	assert(!called);
+	s->fttr_profile[0].band_mask = 3;
+	dispatch(s, target, target, 59, &peer, 3);
+	assert(called == 1);
+	assert(!fttr_allow_auth(&peer.fttr, 2, 0x40, 0x20, false, false));
+	assert(peer.fttr.no_sae == 2);
+	assert(fttr_allow_auth(&peer.fttr, 2, 0x40, 0x60, false, false));
+	assert(!fttr_allow_auth(&peer.fttr, 2, 0x40, 0x60, true, false));
+	assert(!fttr_allow_auth(&peer.fttr, 2, 0x20, 0x20, true, true));
+	assert(fttr_allow_auth(&peer.fttr, 2, 0x20, 0x20, true, false));
+	peer.fttr.observed = 3;
+	fttr_note_tx(&peer.fttr, 2);
+	assert(peer.fttr.sent == 2 && peer.fttr.observed == 1 && !peer.fttr.no_sae);
+	assert(fttr_tx_allowed(s, CMDU_AP_AUTOCONFIG_WSC, target, 59));
+	assert(!fttr_tx_allowed(s, CMDU_AP_AUTOCONFIG_WSC, target, 60));
+	assert(!fttr_tx_allowed(s, CMDU_AP_AUTOCONFIG_WSC, other, 50));
+	assert(!fttr_tx_allowed(s, CMDU_AP_AUTOCONFIG_RENEW, target, 61));
+	assert(!fttr_tx_allowed(s, CMDU_AP_AUTOCONFIG_WSC, target, 0));
+	uint8_t report[] = {1, 2,0,0,0,0,1, 1, 2,0,0,0,0,2, 1, 'X'};
+	assert(fttr_complete_bss(report, sizeof(report)));
+	assert(!fttr_complete_bss(report, sizeof(report)-1));
+	report[0] = 2;
+	assert(!fttr_complete_bss(report, sizeof(report)));
 	close_profile();
-	dispatch(s, target, target, 1, true);
-	assert(called == 1 && !s->fttr_profile.enabled && !s->fttr_profile.key[0]);
-	puts("PASS: selected address, timeout boundary and cancellation");
+	assert(!fttr_tx_allowed(s, CMDU_AP_AUTOCONFIG_WSC, target, 10));
+	assert(!fttr_tx_allowed(s, CMDU_AP_AUTOCONFIG_RENEW, target, 10));
+	called = 0;
+	dispatch(s, target, target, 1, &peer, 1);
+	assert(!called && !s->fttr_count && !s->fttr_profile[0].key[0] && !s->fttr_profile[1].key[0]);
+	puts("PASS: explicit target, expiry, cancel, RF masks, split profiles, ambiguous requests, no pure SAE downgrade");
 }

@@ -1,0 +1,452 @@
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
+@@ -25,16 +25,23 @@
+ 		return instance(id) + (label ? '（' + label + '）' : '');
+ 	}
+ 
+-	/* Result 7 means the instance already exists. */
+-	var rejected = d.rejected > 0 && d.reject_result > 0 && d.reject_result !== 7;
++	/* New daemons exclude result 7 on Create, and count it on Set. */
++	var rejected = d.rejected > 0 && d.reject_result > 0 && (d.reject_result !== 7 || d.issue);
+ 	var status = api.pill('muted', '进行中');
+-	if (d.mib_stopped) status = api.pill('err', '配置已暂停');
++	if (d.recovery_pending) status = api.pill('warn', '等待最后一次清单重读');
++	else if (d.mib_stopped) status = api.pill('err', '配置已暂停');
++	else if (d.veip_profile === 'applied' && d.veip_readback !== 'ok')
++		status = api.pill('warn', 'VLAN 已写入，回读未确认');
+ 	else if (d.failed) status = api.pill('err', '未同步');
+ 	else if (d.finished) {
+ 		if (!d.mib_complete) status = api.pill('warn', '清单不完整，下发可能不全');
+-		else if (rejected || d.check_mismatch) status = api.pill('warn', '部分下发异常');
++		else if (rejected || d.check_mismatch || (d.issue && d.issue !== 'none') ||
++			['rejected', 'timeout', 'partial'].indexOf(d.veip_profile) !== -1) status = api.pill('warn', '部分下发异常');
+ 		else if (!d.uni_count) status = api.pill('warn', '未发现物理网口');
+-		else if (d.check_ok < d.check_total) status = api.pill('warn', '桥口尚未全部确认');
++		else if (d.check_unknown || d.check_ok < d.check_total || (d.guard && !d.check_total))
++			status = api.pill('warn', '桥口尚未全部确认');
++		else if (['pending', 'exists', 'skipped'].indexOf(d.veip_profile) !== -1)
++			status = api.pill('warn', 'VEIP 透明规则待确认');
+ 		else status = api.pill('muted', '本轮下发结束');
+ 	}
+ 
+@@ -46,6 +53,13 @@
+ 		row('MIB 清单', mib + (d.guard ? ' · 重试和回读已启用' : ' · 重试和回读未启用')),
+ 		row('本轮发现的接口', 'UNI ' + d.uni_count + ' 个 · VEIP ' + (d.veip ? '已发现' : '未发现'))
+ 	];
++	var reason = {
++		reset: '设备清单重置失败', mib: '清单读取未完成', no_port: '未发现可用端口',
++		rejected: '从光猫拒绝配置', bridge: '桥口回读异常', timeout: '配置响应超时',
++		required: '必需业务配置未完成', veip: 'VEIP 透明规则未确认'
++	}[d.issue];
++	if (reason) rows.push(row('本轮异常', reason));
++	if (d.recovery_count) rows.push(row('额外重读', d.recovery_count + ' 次（含清单和桥口复核）'));
+ 	if (rejected)
+ 		rows.push(row('建桥与解锁', '明确拒绝 ' + d.rejected + ' 次 · 首次 ME ' + d.reject_me +
+ 			' 实例 ' + instance(d.reject_inst) + ' · 返回码 ' + d.reject_result));
+@@ -66,7 +80,18 @@
+ 	if (state) {
+ 		if (d.veip_result > 0 && d.veip_result !== 7) state += ' · 返回码 ' + d.veip_result;
+ 		rows.push(row('本轮 VEIP 透明 VLAN', state));
+-	}
++		var stage = {
++			guard: '准入条件', mib: '清单', bridge: '桥端口', instance: '实例检查',
++			conflict: '已有规则冲突', zwrt: 'ZWRT 从机', model: '设备型号', marker: '设备标记',
++			free: '空闲实例', create: '创建规则', tpid: '标签类型', untag: '无标签规则',
++			single: '单标签规则', double: '双标签规则', read_assoc: '核对关联端口',
++			read_tpid: '核对标签类型', read_size: '核对表长度', read_rows: '核对规则内容'
++		}[d.veip_stage];
++		if (stage && d.veip_profile !== 'off') rows.push(row('VEIP 检查阶段', stage));
++		var readback = { pending: '回读中', ok: '三条规则一致', mismatch: '与写入值不符', unknown: '结果未知' }[d.veip_readback];
++		if (readback || d.veip_profile === 'applied') rows.push(row('VEIP 规则回读', readback || '未核实'));
++	}
++	rows.push(E('small', {}, [ '请在从光猫下的终端核对 DHCP 网关并测试上网。' ]));
+ 	return E('div', { 'class': 'zfttr-form' }, rows);
+ }
+ 
+@@ -75,7 +100,7 @@
+ 	if (!s) return '';
+ 	var names = { off: '关闭', guard: '清单重试与桥口回读', veip: '重试、回读及 VEIP 透明 VLAN' };
+ 	var title = E('strong', {}, 'G1612 实验选项（下轮配置）');
+-	var risk = '重试后清单仍不完整会暂停配置。VEIP 透明 VLAN 可能导致该房间断网。';
++	var risk = '清单不全时先立即重读，条件允许时再等 15 秒重读一次。仍不完整会暂停配置。VEIP 透明 VLAN 可能导致该房间断网。';
+ 	var hint = E('small', {}, [ risk + '保存不会重启或重新注册从光猫。' ]);
+ 	var form = { 'class': 'zfttr-form' };
+ 	if (s.occupied)
+@@ -157,12 +182,17 @@
+ 			return E('tr', {}, [
+ 				E('td', {}, [ 'UNI ' + u.port ]),
+ 				E('td', {}, u.link ? api.pill('ok', u.speed_mbps + ' Mbps') : api.pill('muted', '未连接')),
+-				E('td', {}, [ u.vlan_id > 0 ? ('VLAN ' + u.vlan_id) : '未设置 VLAN' ])
++				E('td', {}, [ u.vlan_id > 0 ? ('VLAN ' + u.vlan_id + '（仅备注）') : '未设置 VLAN' ])
+ 			]);
+ 		});
+ 
+ 		var errEl = E('div', { 'class': 'alert-message danger', 'style': 'display:none;margin-bottom:10px;' });
+ 		var webUrl = api.onuWebUrl(onu);
++		var age = onu.last_offline_age_s;
++		var last = { no_signal: '无光信号', power_off: '从光猫断电', silent: '从光猫无响应' }[onu.last_offline_reason];
++		var lastSeen = last && typeof age === 'number' && age >= 0 ?
++			last + ' · ' + (age < 60 ? age + ' 秒' : age < 3600 ? Math.floor(age / 60) + ' 分钟' :
++				Math.floor(age / 3600) + ' 小时') + '前（本次服务运行期间）' : '';
+ 
+ 		/* ui.showModal() renders a string title as HTML; an array becomes text. */
+ 		ui.showModal([ '从光猫 · ' + (onu.display_name || onu.alias || onu.sn) ], [
+@@ -176,8 +206,11 @@
+ 					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '设备 SN'), E('strong', {}, [ onu.sn ]) ]),
+ 					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '终端型号 / GEM'), E('span', {}, [ (onu.model || '-') + ' (GEM: ' + (onu.data_gem || '-') + ')' ]) ]),
+ 					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '双端光功率'), E('span', {}, [ '从光猫收光: ' + api.fmtDbm(onu.online ? onu.onu_rx_dbm : null) + ' / 主光猫突发收光: ' + api.fmtDbm(onu.online ? onu.olt_rx_dbm : null), api.opticalFixMark(onu) ]) ]),
++					lastSeen ? E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '上次失联'), E('span', {}, [ lastSeen ]) ]) : '',
+ 					omciDetails(onu),
+ 					omciSettings(self, onu, container),
++					onu.web && onu.web.source === 'stock-lan' ? E('small', {}, [ onu.web.stale ?
++						'历史租约或转发表记录已过时，请重新核对管理地址。' : '管理地址按租约和主机名推测，请先核对设备。' ]) : '',
+ 					(onu.online && !onu.blocked && webUrl) ? E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '管理页面'),
+ 						E('a', { 'href': webUrl, 'target': '_blank', 'rel': 'noopener noreferrer', 'style': 'font-family:var(--zfttr-mono);' }, [ webUrl ]) ]) : '',
+ 					E('div', { 'class': 'zfttr-row' }, [ E('label', { 'for': 'op-alias' }, '房间名称'), aliasInput ]),
+@@ -189,6 +222,7 @@
+ 						E('tbody', {}, uniRows)
+ 					])
+ 				]) : '',
++				onu.online && panel.validID(onu) ? E('small', {}, [ '重新注册会重新测距并短暂中断该房间网络，不能重启从光猫系统。' ]) : '',
+ 				E('div', { 'class': 'zfttr-actions button-row', 'style': 'margin-top:16px;justify-content:flex-end;' }, [
+ 					E('button', { 'type': 'button', 'class': 'btn zfttr-btn', 'click': ui.hideModal }, '取消'),
+ 					onu.online && panel.validID(onu) ? E('button', {
+@@ -201,7 +235,7 @@
+ 								'重新注册',
+ 								function() {
+ 									self.busy = true;
+-									return api.oltAction({ cmd: 'reboot_onu', onu_id: onu.onu_id }).then(function(res) {
++									return api.oltAction({ cmd: 'reboot_onu', onu_id: onu.onu_id, sn: onu.sn }).then(function(res) {
+ 										self.busy = false;
+ 										self.refresh(container);
+ 										return res;
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/provision.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/provision.js
+@@ -188,15 +188,18 @@
+ 		var seenText = function(age) {
+ 			if (typeof age !== 'number' || age <= 300)
+ 				return '';
++			if (age > 43200)
++				return ' · 发现时间未知';
+ 			return ' · ' + (age < 3600 ? Math.floor(age / 60) + ' 分钟前见过' : Math.floor(age / 3600) + ' 小时前见过');
+ 		};
+ 		var lanAddr = function(lan) {
+ 			lan = lan || {};
+ 			if (lan.state === 'found')
+-				return E('div', {}, [ '局域网地址：', ipLink(lan.address), E('span', { 'style': 'color:var(--zfttr-muted);' }, [ (lan.hostname ? ' · ' + lan.hostname : '') + seenText(lan.age) ]) ]);
++				return E('div', {}, [ lan.stale ? '历史地址，当前未确认 ' : '租约推测地址 ',
++					lan.stale ? lan.address : ipLink(lan.address), E('span', { 'style': 'color:var(--zfttr-muted);' }, [ (lan.hostname ? ' · ' + lan.hostname : '') + seenText(lan.age) ]) ]);
+ 			if (lan.state === 'candidates') {
+ 				var list = (lan.candidates || []).map(function(c) {
+-					return E('div', {}, [ ipLink(c.ip), E('span', { 'style': 'color:var(--zfttr-muted);' }, [ ' · ' + (c.hostname || c.mac || '-') + seenText(c.age) ]) ]);
++					return E('div', {}, [ c.stale ? '历史地址 ' + c.ip : ipLink(c.ip), E('span', { 'style': 'color:var(--zfttr-muted);' }, [ ' · ' + (c.hostname || c.mac || '-') + seenText(c.age) ]) ]);
+ 				});
+ 				return E('div', {}, [
+ 					E('div', { 'style': 'color:var(--zfttr-muted);' }, '该从光猫下的设备（局域网租约）：')
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/api.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/api.js
+@@ -35,7 +35,7 @@
+ /* Web UI of a slave: LuCI on ZWRT, / on stock firmware; '' when unknown */
+ function onuWebUrl(o) {
+ 	var w = (o && o.web) || {};
+-	if (!validIPv4(w.ip))
++	if (w.stale || !validIPv4(w.ip))
+ 		return '';
+ 	return 'http://' + w.ip + (w.path === '/cgi-bin/luci/' ? '/cgi-bin/luci/' : '/');
+ }
+@@ -48,29 +48,21 @@
+ 	var remoteNodes = zNodes.filter(function(n) {
+ 		return n && n.role !== 'controller' && n.role !== 'master';
+ 	});
+-	var fttrNodes = remoteNodes.filter(function(n) {
+-		return n.backhaul_type === 'fttr' || n.fttr_merged === true;
+-	});
+-	var onlineOnus = data.onus.filter(function(o) { return o && o.online; });
+-
+-	var bySn = {};
+-	var byOnuId = {};
++	var bySn = Object.create(null);
+ 	remoteNodes.forEach(function(n) {
+ 		var sn = String(n.fttr_sn || n.gpon_sn || n.serial_number || '').trim().toUpperCase();
+ 		if (sn)
+-			bySn[sn] = n;
+-		if (n.fttr_onu_id !== undefined && n.fttr_onu_id !== null && n.fttr_onu_id !== '')
+-			byOnuId[String(n.fttr_onu_id)] = n;
++			bySn[sn] = Object.prototype.hasOwnProperty.call(bySn, sn) ? null : n;
+ 	});
+ 
+ 	data.onus.forEach(function(o) {
+ 		if (!o)
+ 			return;
+ 		var snUp = String(o.sn || '').trim().toUpperCase();
+-		var mn = (snUp && bySn[snUp]) ? bySn[snUp] :
+-			((o.onu_id >= 0 && byOnuId[String(o.onu_id)]) ? byOnuId[String(o.onu_id)] : null);
+-		if (!mn && o.online && onlineOnus.length === 1 && fttrNodes.length === 1)
+-			mn = fttrNodes[0];
++		/* ONU IDs can be reused after registration. Never override the
++		 * equipment ID with a peer's product name or infer identity by count. */
++		var mn = snUp && o.online ? bySn[snUp] : null;
++		if (mn && mn.online === false) mn = null;
+ 
+ 		/* Address the Mesh agent reported (or zmesh resolved) wins */
+ 		if (mn && validIPv4(mn.ip)) {
+@@ -80,19 +72,8 @@
+ 			o.web = { ip: String(mn.ip), path: wPath, source: 'mesh' };
+ 		}
+ 
+-		var rawModel = String(o.model || '').trim();
+-		var zModel = mn ? String(mn.model || mn.product_name || '').trim() : '';
+ 		var zCustomAlias = mn ? String(mn.custom_alias || '').trim() : '';
+ 		var zFallbackName = mn ? String(mn.alias || mn.hostname || mn.name || '').trim() : '';
+-
+-		if (!isGenericOnuName(zModel)) {
+-			if (isGenericOnuName(rawModel) ||
+-				(zModel.toUpperCase().indexOf(rawModel.toUpperCase()) >= 0 && zModel.length > rawModel.length)) {
+-				o.model = zModel;
+-			}
+-		} else if (isGenericOnuName(rawModel) && !isGenericOnuName(zFallbackName)) {
+-			o.model = zFallbackName;
+-		}
+ 
+ 		var rawAlias = String(o.alias || '').trim();
+ 		var hasCustomAlias = rawAlias && !isGenericOnuName(rawAlias) && rawAlias.toUpperCase() !== snUp;
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/panel.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/panel.js
+@@ -222,7 +222,41 @@
+ 		return ['LOID 设置无效', 'err', '请在组网设置中检查认证信息'];
+ 	if (c.auto_bridge && d.in_br_lan === false)
+ 		return ['下行光口尚未桥接', 'warn', '请检查局域网桥接设置'];
++	if (c.auto_bridge && d.in_br_lan == null)
++		return ['桥接状态待确认', 'warn', '暂时无法读取 fttr0 的实际网桥成员状态'];
++	if (d.in_br_lan != null && d.configured_br_lan != null && d.in_br_lan !== d.configured_br_lan)
++		return ['网桥配置未同步', 'warn', '当前连接与已保存的配置不一致，请检查链路详情'];
+ 	return ['全光组网运行中', 'ok', null];
++}
++
++/* Admission and OMCI delivery are independent. A successful delivery is
++ * not a test of the room's DHCP lease or Internet connectivity. */
++function deliveryState(o) {
++	var d = o.omci_diag;
++	if (!d || d.finished == null)
++		return o.state === 'OMCI_DEGRADED' ? ['下发异常', 'err'] : ['下发待确认', 'muted'];
++	if (d.recovery_pending) return ['等待重读', 'warn'];
++	if (d.mib_stopped) return ['配置已暂停', 'err'];
++	if (d.failed || o.state === 'OMCI_DEGRADED') {
++		var reason = { reset: '重置异常', mib: '清单不全', no_port: '无可用端口',
++			rejected: '下发被拒', timeout: '下发超时', required: '下发失败',
++			bridge: d.check_mismatch ? '桥口不符' : '桥口待确认',
++			veip: d.veip_readback === 'mismatch' ? 'VLAN 不符' : 'VEIP 异常' }[d.issue];
++		return [reason || '未同步', 'err'];
++	}
++	if (d.veip_profile === 'applied' && d.veip_readback !== 'ok')
++		return d.veip_readback === 'mismatch' ? ['VLAN 不符', 'err'] : ['VLAN 待核', 'warn'];
++	if (d.rejected > 0 && d.reject_result > 0 && (d.reject_result !== 7 || d.issue)) return ['下发被拒', 'warn'];
++	if (d.check_mismatch) return ['桥口不符', 'warn'];
++	if (['rejected', 'timeout', 'partial'].indexOf(d.veip_profile) !== -1) return ['VEIP 异常', 'warn'];
++	if (!d.finished) return ['下发中', 'muted'];
++	if (!d.mib_complete) return ['清单不全', 'warn'];
++	if (d.issue && d.issue !== 'none') return ['下发异常', 'warn'];
++	if (!d.uni_count) return ['未发现网口', 'warn'];
++	if (d.check_unknown || d.check_ok < d.check_total || (d.guard && !d.check_total))
++		return ['桥口待确认', 'warn'];
++	if (['pending', 'exists', 'skipped'].indexOf(d.veip_profile) !== -1) return ['VEIP 待确认', 'warn'];
++	return ['下发结束', 'ok'];
+ }
+ 
+ function nodeState(o) {
+@@ -233,7 +267,7 @@
+ 	if (o.auth_state && o.auth_state !== 'ok' && o.auth_state !== 'open')
+ 		return ['认证失败', 'err'];
+ 	if (o.service_open === false) return ['业务未开通', 'warn'];
+-	return ['在线', 'ok'];
++	return deliveryState(o);
+ }
+ 
+ function level(v) {
+@@ -341,19 +375,24 @@
+ 	var available = data.supported === true && data.config;
+ 	var enabled = available && cfg.enabled === true;
+ 	var running = enabled && data.service_running !== false;
+-	var active = nodes.filter(function(o) { return nodeState(o)[1] === 'ok'; }).length;
+-	var issues = nodes.filter(function(o) { return nodeState(o)[1] !== 'ok'; });
++	var active = nodes.filter(function(o) { return o.online && !o.blocked; }).length;
++	var issues = nodes.filter(function(o) {
++		return !o.online || o.blocked || ['warn', 'err'].indexOf(nodeState(o)[1]) !== -1;
++	});
+ 	var path = api.upstreamPath(data);
+ 	var hw = olt.hw_upstream_active;
+ 	var hint = svc[2];
+-	if (!hint && issues.length) hint = issues.length === 1 ?
+-		nameOf(issues[0]) + ' · ' + nodeState(issues[0])[0] : issues.length + ' 台从光猫需要关注';
++	if (!hint && issues.length) {
++		hint = issues.slice(0, 2).map(function(o) { return nameOf(o) + ' · ' + nodeState(o)[0]; }).join('，');
++		if (issues.length > 2) hint += ' 等 ' + issues.length + ' 台需要关注';
++		if (svc[1] === 'ok') svc[1] = 'warn';
++	}
+ 	var tools = box('op-actions', [controls(view, function() { return view.refresh(container); }),
+ 		available && jump('组网设置', 'provision', 'settings', 'op-primary')]);
+ 	var head = box('op-surface op-hero', [
+ 		summary('nodes', svc[0], svc[1], hint, tools),
+ 		running ? box('op-metrics', [
+-			field('在线从光猫', [String(active), el('span', 'op-total', ' / ' + nodes.length)]),
++				field('光链路在线', [String(active), el('span', 'op-total', ' / ' + nodes.length)]),
+ 			field('下行发光功率', reading(olt.laser_on ? level(olt.tx_dbm) : null, 2, 'dBm')),
+ 			field('上行转发', hw == null ? '—' : hw ? 'NPU 硬件' : 'CPU 软件')
+ 		]) : null
+@@ -368,7 +407,8 @@
+ 					field(up.ethernet_wan ? '电口 WAN · lan1' : '主网关 WAN', up.wan_up == null ? '—' : up.wan_up ? '已连接' : '未连接'),
+ 					field('上行 PON', up.ethernet_wan && !up.online ? '未连接 · 电口上网可不接' : up.online == null ? '—' : up.online ? (up.mode || 'PON').toUpperCase() + ' · 在线' : '未连接'),
+ 					field('从光猫上行', path.text),
+-					field('局域网桥接', dp.in_br_lan == null ? '—' : dp.in_br_lan ? 'br-lan' : '未加入 br-lan'),
++					field('实际桥接', dp.in_br_lan == null ? '待确认' : dp.in_br_lan ? 'br-lan' : '未加入 br-lan'),
++					field('已保存的桥接', dp.configured_br_lan == null ? '待确认' : dp.configured_br_lan ? 'br-lan' : '未加入 br-lan'),
+ 					field('累计下行', dp.tx_bytes == null ? '—' : api.fmtBytes(dp.tx_bytes)),
+ 					field('累计上行', dp.rx_bytes == null ? '—' : api.fmtBytes(dp.rx_bytes))
+ 				])
+@@ -561,7 +601,7 @@
+ 	var extra = fold(view, 'network', 'settings', '高级设置', '', [
+ 		row('hairpin', '允许从光猫互访', f.hpInput),
+ 		row('optical-fix', '自动修正异常光功率', f.ofInput, '仅对已知读数偏高的型号生效'),
+-		row('iptv', 'IPTV 组播 VLAN', f.iptvVid, '0 表示关闭'),
++		row('iptv', 'IPTV VLAN 备注', f.iptvVid, '只在本机记录 VLAN 号，不会绑定从光猫端口或开通 IPTV。填 0 清除备注。'),
+ 		row('dba', '上行带宽分配', f.dbaSel, f.dbaStatus),
+ 		showIf(box('op-subform', [
+ 			row('min-rate', '保证带宽（Mbps）', f.gMbps, '每台从光猫，0 使用默认值 1.6'),
+--- a/luci-app-zte-fttr/root/usr/share/rpcd/ucode/luci.zte_fttr
++++ b/luci-app-zte-fttr/root/usr/share/rpcd/ucode/luci.zte_fttr
+@@ -327,8 +327,9 @@
+ 		const m = match(trim(line), /^([0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5})[ \t]+vid=([0-9]+)[ \t]+gem=0x([0-9a-fA-F]{1,4})[ \t]+onu=([0-9]+)([ \t]+age=([0-9]+))?([ \t]|$)/);
+ 		if (!m)
+ 			continue;
+-		const age = (m[7] != null) ? +m[7] : 0;
+-		if (age > FDB_MAX_AGE)
++		/* No timestamp does not establish freshness. Keep it as a hint only. */
++		const age = (m[7] != null) ? +m[7] : FDB_MAX_AGE + 1;
++		if (m[7] != null && age > FDB_MAX_AGE)
+ 			continue;
+ 		push(out, { mac: lc(m[1]), vid: +m[3], gem: hex(m[4]), onu: +m[5], age: age });
+ 	}
+@@ -398,7 +399,8 @@
+ 		if (behind[l.mac] == null || cand_mac[l.mac] || !usable(l))
+ 			continue;
+ 		cand_mac[l.mac] = true;
+-		push(cand, { ip: l.ip, ipn: l.ipn, mac: l.mac, hostname: l.hostname, age: behind[l.mac] });
++		push(cand, { ip: l.ip, ipn: l.ipn, mac: l.mac, hostname: l.hostname, age: behind[l.mac],
++			stale: behind[l.mac] > FDB_FRESH_AGE || (l.expires > 0 && l.expires <= time()) });
+ 	}
+ 	const keys = model_keys(model);
+ 	const hits = [];
+@@ -411,7 +413,7 @@
+ 					break;
+ 				}
+ 		}
+-	const fresh = filter(hits, (l) => l.age <= FDB_FRESH_AGE);
++	const fresh = filter(hits, (l) => !l.stale);
+ 	const pick = (length(fresh) == 1) ? fresh[0] :
+ 		((!length(fresh) && length(hits) == 1) ? hits[0] : null);
+ 	if (pick) {
+@@ -419,12 +421,14 @@
+ 		lan.address = pick.ip;
+ 		lan.hostname = pick.hostname;
+ 		lan.age = pick.age;
++		lan.stale = pick.stale;
+ 	} else if (length(cand)) {
+ 		lan.state = 'candidates';
+ 		/* fresh first, then by address (stable across refreshes) */
+ 		sort(cand, (a, b) => ((a.age > FDB_FRESH_AGE ? 1 : 0) - (b.age > FDB_FRESH_AGE ? 1 : 0)) || (a.ipn - b.ipn));
+ 		for (let i = 0; i < length(cand) && i < SLAVE_MAX_CANDIDATES; i++)
+-			push(lan.candidates, { ip: cand[i].ip, mac: cand[i].mac, hostname: cand[i].hostname, age: cand[i].age });
++			push(lan.candidates, { ip: cand[i].ip, mac: cand[i].mac, hostname: cand[i].hostname,
++				age: cand[i].age, stale: cand[i].stale });
+ 		lan.more = length(cand) > SLAVE_MAX_CANDIDATES;
+ 	} else {
+ 		lan.state = 'none';
+@@ -495,7 +499,7 @@
+ 
+ 		/* Not a ZWRT slave (or the daemon cannot tell): LAN address */
+ 		s.lan = lan_lookup(onu_id, data_gem, model, '', leases, fdb, null, 0);
+-		s.web = (s.lan.state == 'found') ? { ip: s.lan.address, path: '/', source: 'stock-lan' } :
++		s.web = (s.lan.state == 'found') ? { ip: s.lan.address, path: '/', source: 'stock-lan', stale: !!s.lan.stale } :
+ 			{ ip: '', path: '/', source: '' };
+ 	}
+ 	return out;
+@@ -617,16 +621,20 @@
+ }
+ 
+ function query_fttr_bridge(uci) {
+-	let in_br_lan = false;
++	let configured = null;
+ 	if (uci.load('network')) {
++		configured = false;
+ 		uci.foreach('network', 'device', (s) => {
+ 			if (s.name == 'br-lan' && type(s.ports) == 'array' && ('fttr0' in s.ports))
+-				in_br_lan = true;
++				configured = true;
+ 		});
+ 	}
++	/* A saved port may not be enslaved yet after a network restart. */
++	const live = access('/sys/class/net/br-lan/brif') ? !!access('/sys/class/net/br-lan/brif/fttr0') : null;
+ 	return {
+ 		netdev_present: !!access('/sys/class/net/fttr0'),
+-		in_br_lan: in_br_lan,
++		in_br_lan: live,
++		configured_br_lan: configured,
+ 		rx_bytes: read_int('/sys/class/net/fttr0/statistics/rx_bytes'),
+ 		tx_bytes: read_int('/sys/class/net/fttr0/statistics/tx_bytes'),
+ 		rx_packets: read_int('/sys/class/net/fttr0/statistics/rx_packets'),
+@@ -644,7 +652,7 @@
+ /* Check zte.fttr directly. A display name from a mesh peer is not an equipment ID. */
+ function g1612_candidate(o) {
+ 	return o.online && !o.blocked && !o.zwrt && valid_sn(o.sn) &&
+-		match(o.model || '', /(^|[^A-Za-z0-9])G1612([^A-Za-z0-9]|$)/) != null &&
++		type(o.model) == 'string' && (trim(o.model, ' ') in [ 'G1612', 'ZXHN G1612' ]) &&
+ 		(o.omci_diag?.veip_profile in VEIP_STATES);
+ }
+ 
+@@ -657,6 +665,16 @@
+ /* Only expose the current run's flags and counters, never the raw ubus table. */
+ function omci_diagnostics(d) {
+ 	const out = {};
++	if (d.issue in [ 'none', 'reset', 'mib', 'no_port', 'rejected', 'bridge', 'timeout', 'required', 'veip' ])
++		out.issue = d.issue;
++	if (d.veip_stage in [ 'off', 'guard', 'mib', 'bridge', 'instance', 'conflict', 'zwrt', 'model', 'marker',
++		'free', 'create', 'tpid', 'untag', 'single', 'double', 'read_assoc', 'read_tpid', 'read_size', 'read_rows' ])
++		out.veip_stage = d.veip_stage;
++	if (d.veip_readback in [ 'none', 'pending', 'ok', 'mismatch', 'unknown' ])
++		out.veip_readback = d.veip_readback;
++	out.recovery_pending = d.recovery_pending === true || d.recovery_pending === 1;
++	if (type(d.recovery_count) == 'int' && d.recovery_count >= 0 && d.recovery_count <= 65535)
++		out.recovery_count = d.recovery_count;
+ 	for (let k in [ 'guard', 'mib_retried', 'mib_complete', 'mib_stopped', 'veip', 'finished', 'failed' ])
+ 		out[k] = d[k] === true || d[k] === 1;
+ 	for (let k in [
+@@ -763,6 +781,11 @@
+ 					};
+ 					if (item.online && type(o.omci_diag) == 'object' && o.omci_diag.finished != null)
+ 						item.omci_diag = omci_diagnostics(o.omci_diag);
++					if (type(o.last_offline_age_s) == 'int' && o.last_offline_age_s >= 0 &&
++					    (o.last_offline_reason in [ 'no_signal', 'power_off', 'silent' ])) {
++						item.last_offline_reason = o.last_offline_reason;
++						item.last_offline_age_s = o.last_offline_age_s;
++					}
+ 					const eligible = v2 && g1612_candidate(o);
+ 					if (eligible || (target && target === sn))
+ 						item.omci_settings = { mode: g1612_mode(g, sn), eligible: !!eligible, occupied: !!target && target !== sn };
+@@ -1184,6 +1207,17 @@
+ 			if (!(cmd in allowed))
+ 				return { ok: false, error: '不支持的控制命令' };
+ 
++			/* Registration can change while a confirmation dialog is open. */
++			if (cmd == 'reboot_onu' && p.sn != null) {
++				const active = bus_call('zte.fttr', 'status');
++				let matches = 0;
++				if (valid_sn(p.sn) && type(p.onu_id) == 'int' && type(active?.onus) == 'array')
++					for (let o in active.onus)
++						if (o.online && !o.blocked && o.onu_id === p.onu_id && o.sn === p.sn)
++							matches++;
++				if (matches != 1)
++					return { ok: false, error: '从光猫注册状态已变化，请刷新后重新确认' };
++			}
+ 			const res = bus_call('zte.fttr', 'action', {
+ 				cmd: cmd,
+ 				onu_id: +(p.onu_id ?? -1)

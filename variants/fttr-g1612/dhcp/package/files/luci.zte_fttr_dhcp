@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-2.0-only
+'use strict';
+import { access, popen } from 'fs';
+
+function read_cmd(cmd) {
+	const f = popen(cmd, 'r');
+	if (!f) return null;
+	const out = f.read('all');
+	return f.close() === 0 ? trim(out || '') : null;
+}
+
+function bridged() {
+	return !!access('/sys/class/net/br-lan/brif/fttr0');
+}
+
+function get_state() {
+	const meter = read_cmd('/usr/sbin/fttr-dhcp-meter status 2>/dev/null');
+	const guard = read_cmd('/usr/sbin/fttr-dhcp-guard status 2>/dev/null');
+	const c = match(meter || '', /^([0-9]+) ([0-9]+) ([0-9]+)$/);
+	const saved = match(guard || '', /^configured=(on|off|invalid) /);
+	const drops = match(guard || '', /counter packets ([0-9]+) bytes [0-9]+ drop comment "fttr-bootreply-v1"/);
+	return {
+		bridged: bridged(), meter: c ? 'on' : (meter == 'off' ? 'off' : 'unknown'),
+		requests: c ? +c[1] : null, inbound: c ? +c[2] : null, outbound: c ? +c[3] : null,
+		saved: saved ? saved[1] : 'unknown',
+		filter: drops ? 'on' : (index(guard || '', 'runtime=off') >= 0 ? 'off' : 'unknown'),
+		dropped: drops ? +drops[1] : null
+	};
+}
+
+function change(req) {
+	const op = req.args.action;
+	const old = get_state();
+	let rc;
+	if (op == 'start' && old.bridged && old.meter == 'off')
+		rc = system('/usr/sbin/fttr-dhcp-meter start');
+	else if (op == 'stop' && old.meter == 'on')
+		rc = system('/usr/sbin/fttr-dhcp-meter stop');
+	else if (op == 'protect' && req.args.confirm === true && old.bridged &&
+	         old.filter != 'unknown' && old.saved != 'unknown' && (old.filter != 'on' || old.saved != 'on'))
+		rc = system('/usr/sbin/fttr-dhcp-guard on --confirm-fttr0-br-lan');
+	else if (op == 'release' && req.args.confirm === true && (old.filter == 'on' || old.saved == 'on'))
+		rc = system('/usr/sbin/fttr-dhcp-guard off');
+	else
+		return { ok: false, error: '网桥未就绪、状态已变化或未确认，请刷新。' };
+	const now = get_state();
+	const goal = (op == 'start' || op == 'protect') ? 'on' : 'off';
+	const done = (op == 'start' || op == 'stop') ? now.meter == goal :
+		(now.filter == goal && now.saved == goal);
+	return rc === 0 && done ? { ok: true } :
+		{ ok: false, error: '未能确认运行规则与设置，请刷新检查。' };
+}
+
+return { 'luci.zte_fttr_dhcp': {
+	status: { call: get_state },
+	change: { args: { action: '', confirm: false }, call: change }
+} };

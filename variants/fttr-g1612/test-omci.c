@@ -103,6 +103,7 @@ static void exhaust(void)
 static void begin(const char *selected, bool board, bool mgmt)
 {
 	memset(&ctx, 0, sizeof(ctx));
+	ctx.cfg.enabled = ctx.laser_on = true;
 	o = &ctx.onus[1];
 	o->present = o->online = true;
 	o->onu_id = o->omci_gem = 1;
@@ -170,7 +171,12 @@ static void check_ports(enum fault fault)
 	unsigned int saved_loss = o->omci_loss = 3;
 	for (unsigned int i = 0; i < nports; i++) {
 		uint8_t data[32] = {0, 0xf0, 0};
-		assert(o->diag.checking && tx.msg_type == OMCI_ACT_GET && port_reads == i + 1);
+		assert(o->diag.checking && tx.msg_type == OMCI_ACT_GET);
+#ifdef FTTR_OMCI_DIAG_V2
+		assert(port_reads == i + 1U + o->diag.port_rechecked);
+#else
+		assert(port_reads == i + 1U);
+#endif
 		assert(tx.me_inst_be == created[i].me_inst_be);
 		memcpy(data + 3, created[i].content, 6);
 		if (i == 1) {
@@ -187,10 +193,30 @@ static void check_ports(enum fault fault)
 			if (fault == MASK) data[1] = 0xe0;
 			if (fault == UNSUPPORTED) data[0] = 4;
 			if (fault == ATTR_FAILED) data[0] = 9;
+#ifdef FTTR_OMCI_DIAG_V2
+			if (fault == POINTER || fault == ABSENT) {
+				struct zx201_omci_frame stale = tx;
+				deliver(tx, data);
+				assert(tx.tc_id_be != stale.tc_id_be && tx.msg_type == OMCI_ACT_GET);
+				assert(tx.me_inst_be == stale.me_inst_be && port_reads == 3U);
+				deliver(stale, data);
+				assert(port_reads == 3U && o->diag.recovery_count == 1U);
+			}
+#endif
 		}
 		deliver(tx, data);
 	}
+#ifdef FTTR_OMCI_DIAG_V2
+	assert(o->diag.finished);
+	if (o->diag.rejected || fault != GOOD || o->diag.issue) {
+		assert(o->diag.failed && o->state == ONU_STATE_OMCI_DEGRADED);
+		assert(o->diag.issue && !o->prov_phase);
+	} else {
+		assert(!o->diag.failed && o->state == ONU_STATE_OMCI_SYNCED);
+	}
+#else
 	assert(o->diag.finished && !o->diag.failed && o->state == ONU_STATE_OMCI_SYNCED);
+#endif
 	assert(o->diag.check_ok + o->diag.check_unknown + o->diag.check_mismatch == nports);
 	assert(o->diag.check_ok == (fault == SILENT ? 1 : nports - (fault != GOOD)));
 	assert(o->diag.check_mismatch == (fault == POINTER || fault == ABSENT));
@@ -207,9 +233,14 @@ int main(void)
 		configure(47, 0x2101, 3);
 		assert(!o->diag.guard && o->diag.mib_received == 246 && o->diag.mib_total == 403);
 		assert(!o->diag.mib_retried && o->diag.rejected == 1 && o->diag.reject_result == 3);
+#ifdef FTTR_OMCI_DIAG_V2
+		assert(!port_reads && o->diag.failed && o->state == ONU_STATE_OMCI_DEGRADED);
+		assert(!strcmp(o->diag.issue, "mib") && !o->diag.recovery_count);
+#else
 		assert(!port_reads && o->state == ONU_STATE_OMCI_SYNCED);
+#endif
 	}
-	puts("PASS: disabled, other ONU and other board retain r36 partial upload behaviour");
+	puts("PASS: no additional requests for disabled, other ONU or other board");
 
 	begin(target, true, false);
 	upload(403, 246, 2, true);
@@ -241,6 +272,26 @@ int main(void)
 		assert(!nports && !port_reads && o->state == ONU_STATE_O5_OPERATION && !o->prov_phase);
 		assert(!o->omci_timeouts && resets == 1);
 		assert(o->diag.mib_total == (fail == 0 ? 403 : fail == 3 ? 4097 : 0));
+#ifdef FTTR_OMCI_DIAG_V2
+		assert(o->diag.recover_at_ms && o->diag.recovery_count == 1);
+		unsigned int sent = sends;
+		assert(omci_olt_provision_tick(&ctx) && sends == sent);
+		o->diag.recover_at_ms = 1;
+		assert(omci_olt_provision_tick(&ctx));
+		assert(tx.msg_type == OMCI_ACT_MIB_UPLOAD);
+		assert(!o->diag.recover_at_ms && o->diag.recovery_count == 2);
+		if (!fail) {
+			upload(403, 403, 1, true);
+			configure(0, 0, 0);
+			check_ports(GOOD);
+			assert(!o->diag.failed && !o->diag.issue && !o->diag.mib_stopped);
+		} else {
+			upload(0, 0, 0, false);
+			assert(o->diag.mib_stopped && !o->diag.recover_at_ms);
+			assert(!omci_olt_provision_tick(&ctx) && o->diag.recovery_count == 2);
+		}
+		assert(o->prov_tries == 1 && resets == 1);
+#endif
 		omci_olt_onu_forget(o);
 		assert(!o->diag.active && !o->diag.mib_stopped);
 	}
@@ -257,11 +308,38 @@ int main(void)
 	}
 	puts("PASS: 12 ports, pointer, instance, mask, class, failed attributes, silent GET and wrong TID");
 
+#ifdef FTTR_OMCI_DIAG_V2
+	for (int lost = 0; lost < 4; ++lost) {
+		begin(target, true, false);
+		upload(0, 0, 0, false);
+		upload(0, 0, 0, false);
+		if (lost == 0) o->blocked = true;
+		if (lost == 1) ctx.cfg.omci_g1612_sn[0] = 0;
+		if (lost == 2) ctx.laser_on = false;
+		if (lost == 3) ctx.cfg.omci_g1612_veip = true;
+		unsigned int before = sends;
+		o->diag.recover_at_ms = 1;
+		assert(!omci_olt_provision_tick(&ctx));
+		assert(!o->diag.recover_at_ms && !o->prov_phase && before == sends);
+	}
+	puts("PASS: delayed clean snapshot, bounded recovery and cancellation on eligibility loss");
+	for (int bad = 0; bad < 4; ++bad) {
+		begin("", true, false);
+		upload(403, 403, bad != 0, false);
+		if (!bad) configure(0, 0, 0);
+		else if (bad == 1) configure(11, 0x101, 7);
+		else if (bad == 2) configure(45, OMCI_BRIDGE, 3);
+		else configure(47, 0x102, 3);
+		assert(o->state == ONU_STATE_OMCI_DEGRADED && o->diag.failed);
+		assert(!strcmp(o->diag.issue, bad ? "rejected" : "no_port"));
+	}
+	puts("PASS: no UNI/VEIP, refused ME45, broadcast ME47 or Set code 7 never report synced");
+#endif
 	begin(target, true, true);
 	upload(403, 403, 1, true);
 	configure(0, 0, 0);
 	assert(mgmt_ports == 1 && nports == 5 && o->omci_mgmt_state == FTTR_MGMT_PROVISIONED);
-	check_ports(SILENT);
+	check_ports(GOOD);
 	assert(o->omci_mgmt_state == FTTR_MGMT_PROVISIONED);
 	o->telemetry_turn = 1;
 	assert(!omci_olt_poll_onu_telemetry(&ctx, o));

@@ -1,0 +1,7 @@
+{
+  "luci-app-zte-fttr-dhcp": {
+    "description": "Inspect the FTTR bridge DHCP counters and explicitly manage filtering",
+    "read": { "ubus": { "luci.zte_fttr_dhcp": [ "status" ] } },
+    "write": { "ubus": { "luci.zte_fttr_dhcp": [ "change" ] } }
+  }
+}

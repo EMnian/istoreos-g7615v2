@@ -1,0 +1,194 @@
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/panel.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/panel.js
+@@ -400,7 +400,15 @@
+ 	var content = [head];
+ 	if (enabled) {
+ 		if (path.tone === 'warn' && running) content.push(alertLine(path.text));
+-		if (running) content.push(topology(view, container, data, nodes));
++		if (running) {
++			content.push(topology(view, container, data, nodes));
++			if (active) content.push(box('op-room-tools', [
++				el('a', 'op-button', [icon('router'), '同步 Wi-Fi'], {
++					href: L.url('admin', 'network', 'zte-mesh'), 'data-op-key': 'mesh'
++				}),
++				jump('排查上网', 'dhcp', 'pulse')
++			]));
++		}
+ 		content.push(group([
+ 			fold(view, 'traffic', 'pulse', '链路详情', '', [
+ 				box('op-detail-grid', [
+@@ -598,7 +606,12 @@
+ 		return group;
+ 	}
+ 
++	var specialAuth = olt.loid_invalid || cfg.loid_auth === 'invalid';
++	var wired = (data.upstream_pon || {}).ethernet_wan === true;
+ 	var extra = fold(view, 'network', 'settings', '高级设置', '', [
++		row('bridge', '自动桥接到局域网', f.brInput, '让房间设备通过主路由上网，家用建议开启。'),
++		row('hardware', '硬件转发', f.upInput, cfg.enabled && api.upstreamPath(data).tone === 'warn' ? api.upstreamPath(data).text : null),
++		row('approval', '新设备接入', f.authSel),
+ 		row('hairpin', '允许从光猫互访', f.hpInput),
+ 		row('optical-fix', '自动修正异常光功率', f.ofInput, '仅对已知读数偏高的型号生效'),
+ 		row('iptv', 'IPTV VLAN 备注', f.iptvVid, '只在本机记录 VLAN 号，不会绑定从光猫端口或开通 IPTV。填 0 清除备注。'),
+@@ -611,15 +624,24 @@
+ 	var main = section('global', [
+ 		cardTitle('组网设置'),
+ 		row('service', '启用 FTTR', f.enInput),
+-		row('bridge', '自动桥接到局域网', f.brInput),
+-		row('hardware', '硬件转发', f.upInput, cfg.enabled && api.upstreamPath(data).tone === 'warn' ? api.upstreamPath(data).text : null),
+-		row('approval', '新设备接入', f.authSel),
++		box('op-note', wired ? '已使用电口上网，上行光口可以不接。把从猫接到下行光口，保存后在组网概览查看。' :
++			'把从猫接到下行光口。开启并保存后，在组网概览查看连接状态。'),
++		showIf(alertLine('自动桥接已关闭。如需通过主路由上网，请在高级设置中开启自动桥接。'),
++			[f.brInput], function() { return !f.brInput.checked; }),
++		showIf(alertLine('已限制新设备接入。请在下方的接入管理中登记从猫。'),
++			[f.authSel], function() { return f.authSel.value === 'whitelist'; }),
+ 		extra,
+ 		apply('global', '保存并应用', api.setGlobal, function() {
+ 			var iptv = Number(f.iptvVid.value);
+-			if (iptv >= 59 && iptv <= 62) return msg('IPTV 不能使用保留的 VLAN 59 至 62');
++			if (iptv >= 59 && iptv <= 62) {
++				extra.open = true;
++				return msg('IPTV 不能使用保留的 VLAN 59 至 62');
++			}
+ 			var min = f.mbpsOut(f.gMbps), max = f.mbpsOut(f.mMbps);
+-			if (min && max && min > max) return msg('保证带宽不能大于带宽上限');
++			if (min && max && min > max) {
++				extra.open = true;
++				return msg('保证带宽不能大于带宽上限');
++			}
+ 			return {
+ 				enabled: f.enInput.checked, auto_bridge: f.brInput.checked, hairpin: f.hpInput.checked,
+ 				hw_upstream: f.upInput.checked, onu_optical_fix: f.ofInput.checked, auth_mode: f.authSel.value,
+@@ -708,11 +730,11 @@
+ 	]);
+ 	return stack('settings', [
+ 		box('op-surface op-basic', main),
+-		group([
++		group([fold(view, 'special', 'shield', '接入管理', specialAuth ? '请检查认证' : '', [
+ 			fold(view, 'rooms', 'router', '设备白名单', (data.onus || []).filter(function(o) { return o.whitelisted; }).length + ' 台', rooms),
+ 			fold(view, 'loid', 'key', 'LOID 认证', f.laSel.options[f.laSel.selectedIndex].text, auth, olt.loid_invalid || cfg.loid_auth === 'invalid'),
+ 			fold(view, 'mgmt', 'ports', '管理 VLAN', mg.enabled ? 'VLAN ' + mg.vid : '未开启', management)
+-		])
++		], specialAuth)])
+ 	]);
+ }
+ 
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
+@@ -194,37 +194,55 @@
+ 			last + ' · ' + (age < 60 ? age + ' 秒' : age < 3600 ? Math.floor(age / 60) + ' 分钟' :
+ 				Math.floor(age / 3600) + ' 小时') + '前（本次服务运行期间）' : '';
+ 
++		var current = panel.nodeState(onu);
++		var connection = current[0], advice = '请用手机连接这个房间的 Wi-Fi，试着打开网页。';
++		if (onu.blocked) advice = '已限制该设备联网。请先核对从猫，再到光路诊断解除隔离。';
++		else if (!onu.online) advice = '请检查这个房间的从猫电源和光纤连接。';
++		else if (onu.auth_state === 'pending') advice = '正在验证设备，请稍后再看。';
++		else if (onu.service_open === false || (onu.auth_state && onu.auth_state !== 'ok' && onu.auth_state !== 'open'))
++			advice = '检查组网设置中的接入管理，确认这台从猫允许接入。';
++		else if (current[1] === 'ok') connection = '光纤已连接，配置已下发';
++		else if (current[1] === 'muted' || (onu.omci_diag || {}).recovery_pending)
++			advice = '正在确认从猫配置，请稍后再看。';
++		else if (current[1]) {
++			connection = '光纤已连接，配置待检查';
++			advice = '如果这个房间无法上网，请回到组网概览，点“排查上网”。';
++		}
+ 		/* ui.showModal() renders a string title as HTML; an array becomes text. */
+ 		ui.showModal([ '从光猫 · ' + (onu.display_name || onu.alias || onu.sn) ], [
+ 			E('div', { 'class': 'zfttr-modal' }, [
+ 				errEl,
+ 				E('div', { 'class': 'zfttr-form' }, [
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '设备状态'), E('span', {}, [
+-						panel.nodeState(onu)[0], panel.validID(onu) ? ' · ONU ' + onu.onu_id : '',
+-						panel.distance(onu) ? ' · ' + panel.distance(onu) : '', onu.state ? ' · ' + onu.state : ''
+-					]) ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '设备 SN'), E('strong', {}, [ onu.sn ]) ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '终端型号 / GEM'), E('span', {}, [ (onu.model || '-') + ' (GEM: ' + (onu.data_gem || '-') + ')' ]) ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '双端光功率'), E('span', {}, [ '从光猫收光: ' + api.fmtDbm(onu.online ? onu.onu_rx_dbm : null) + ' / 主光猫突发收光: ' + api.fmtDbm(onu.online ? onu.olt_rx_dbm : null), api.opticalFixMark(onu) ]) ]),
++					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '当前状态'), E('strong', {}, [ connection ]) ]),
++					E('div', {}, [ advice ]),
+ 					lastSeen ? E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '上次失联'), E('span', {}, [ lastSeen ]) ]) : '',
+-					omciDetails(onu),
+-					omciSettings(self, onu, container),
+ 					onu.web && onu.web.source === 'stock-lan' ? E('small', {}, [ onu.web.stale ?
+ 						'历史租约或转发表记录已过时，请重新核对管理地址。' : '管理地址按租约和主机名推测，请先核对设备。' ]) : '',
+ 					(onu.online && !onu.blocked && webUrl) ? E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '管理页面'),
+ 						E('a', { 'href': webUrl, 'target': '_blank', 'rel': 'noopener noreferrer', 'style': 'font-family:var(--zfttr-mono);' }, [ webUrl ]) ]) : '',
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', { 'for': 'op-alias' }, '房间名称'), aliasInput ]),
+-					E('div', { 'class': 'zfttr-row' }, [ E('label', { 'for': 'op-whitelist' }, '加入白名单'), wlCheck ])
++					E('div', { 'class': 'zfttr-row' }, [ E('label', { 'for': 'op-alias' }, '房间名称'), aliasInput ])
+ 				]),
+-				uniRows.length ? E('div', { 'class': 'zfttr-table-wrap', 'style': 'margin-top:12px;' }, [
+-					E('table', { 'class': 'zfttr-table' }, [
+-						E('thead', {}, E('tr', {}, [ E('th', {}, '端口'), E('th', {}, '链路状态'), E('th', {}, '本地 VLAN 设置') ])),
+-						E('tbody', {}, uniRows)
+-					])
+-				]) : '',
+-				onu.online && panel.validID(onu) ? E('small', {}, [ '重新注册会重新测距并短暂中断该房间网络，不能重启从光猫系统。' ]) : '',
+-				E('div', { 'class': 'zfttr-actions button-row', 'style': 'margin-top:16px;justify-content:flex-end;' }, [
+-					E('button', { 'type': 'button', 'class': 'btn zfttr-btn', 'click': ui.hideModal }, '取消'),
++				E('details', { 'class': 'zfttr-advanced', 'data-optic': 'onu-advanced' }, [
++					E('summary', {}, [ '高级设置与诊断' ]),
++					E('div', { 'class': 'zfttr-form' }, [
++						E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '设备状态'), E('span', {}, [
++							panel.nodeState(onu)[0], panel.validID(onu) ? ' · ONU ' + onu.onu_id : '',
++							panel.distance(onu) ? ' · ' + panel.distance(onu) : '', onu.state ? ' · ' + onu.state : ''
++						]) ]),
++						E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '设备 SN'), E('strong', {}, [ onu.sn ]) ]),
++						E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '终端型号 / GEM'), E('span', {}, [ (onu.model || '-') + ' (GEM: ' + (onu.data_gem || '-') + ')' ]) ]),
++						E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '双端光功率'), E('span', {}, [ '从光猫收光: ' + api.fmtDbm(onu.online ? onu.onu_rx_dbm : null) + ' / 主光猫突发收光: ' + api.fmtDbm(onu.online ? onu.olt_rx_dbm : null), api.opticalFixMark(onu) ]) ]),
++						omciDetails(onu),
++						omciSettings(self, onu, container),
++						E('div', { 'class': 'zfttr-row' }, [ E('label', { 'for': 'op-whitelist' }, '加入白名单'), wlCheck ])
++					]),
++					uniRows.length ? E('div', { 'class': 'zfttr-table-wrap', 'style': 'margin-top:12px;' }, [
++						E('table', { 'class': 'zfttr-table' }, [
++							E('thead', {}, E('tr', {}, [ E('th', {}, '端口'), E('th', {}, '链路状态'), E('th', {}, '本地 VLAN 设置') ])),
++							E('tbody', {}, uniRows)
++						])
++					]) : '',
++					onu.online && panel.validID(onu) ? E('small', {}, [ '重新注册会重新测距并短暂中断该房间网络，不能重启从光猫系统。' ]) : '',
+ 					onu.online && panel.validID(onu) ? E('button', {
+ 						'type': 'button',
+ 						'class': 'btn zfttr-btn zfttr-btn-danger',
+@@ -249,7 +267,10 @@
+ 								}
+ 							);
+ 						}
+-					}, '重新注册（重测距）') : '',
++					}, '重新注册（重测距）') : ''
++				]),
++				E('div', { 'class': 'zfttr-actions button-row', 'style': 'margin-top:16px;justify-content:flex-end;' }, [
++					E('button', { 'type': 'button', 'class': 'btn zfttr-btn', 'click': ui.hideModal }, '取消'),
+ 					E('button', {
+ 						'type': 'button',
+ 						'class': 'btn zfttr-btn zfttr-btn-primary',
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/zte-fttr.css
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/zte-fttr.css
+@@ -883,3 +883,25 @@
+ }
+ .zfttr-modal .zfttr-form .zfttr-actions { margin: 0; padding: 0; flex-wrap: wrap; }
+ .zfttr-modal .zfttr-form .zfttr-actions > * { min-width: 0; max-width: 100%; white-space: normal; }
++
++.optics .op-room-tools {
++	display: grid;
++	grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
++	gap: 10px;
++}
++.optics .op-room-tools .op-button { padding: 0 6px; min-height: 44px; }
++.optics .op-editor > .op-notice { margin: 12px 0; }
++.optics .op-editor > .op-notice[hidden] { display: none; }
++.zfttr-modal .zfttr-advanced {
++	margin: 14px 0 0;
++	border-top: 1px solid var(--zfttr-border);
++	border-bottom: 1px solid var(--zfttr-border);
++}
++.zfttr-modal .zfttr-advanced > summary {
++	padding: 14px 0;
++	cursor: pointer;
++	font-weight: 600;
++	color: var(--zfttr-accent);
++}
++.zfttr-modal .zfttr-advanced[open] { padding-bottom: 14px; }
++.zfttr-modal .zfttr-advanced > small { display: block; margin: 12px 0; }

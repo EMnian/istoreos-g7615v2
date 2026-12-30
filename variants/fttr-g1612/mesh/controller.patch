@@ -1,8 +1,80 @@
-diff --git a/zte-meshd/src/zte_mesh_1905.c b/zte-meshd/src/zte_mesh_1905.c
-index 6931996..e55ce26 100644
 --- a/zte-meshd/src/zte_mesh_1905.c
 +++ b/zte-meshd/src/zte_mesh_1905.c
-@@ -2073,6 +2073,15 @@ static void handle_controller_wsc_m1(struct i1905_ctx *ctx, int rx_ifindex,
+@@ -1930,6 +1930,8 @@
+ 	if (!omit_enc_settings) {
+ 		const char *ssid = teardown ? "TEARDOWN" : bss->ssid;
+ 		const char *key = (teardown || bss->wsc_auth == 0x0001U) ? "" : bss->key;
++		if (!teardown && bss->wsc_auth == 0x0040U && !(m1->auth_flags & 0x0040U))
++			return false;
+ 		uint16_t auth_t = 0x0001U;
+ 		uint16_t encr_t = 0x0001U;
+ 		bool peer_sae_ok = ((m1->auth_flags & 0x0040U) != 0U) ||
+@@ -2043,6 +2045,64 @@
+ 	return false;
+ }
+ 
++/* A truncated report must not authorize a roaming suggestion. */
++static bool fttr_complete_bss(const uint8_t *v, size_t len)
++{
++	if (!v || len < 1 || !v[0] || v[0] > I1905_MAX_RADIOS)
++		return false;
++	size_t q = 1, total = 0;
++	for (unsigned int r = 0; r < v[0]; r++) {
++		if (q + 7 > len)
++			return false;
++		unsigned int count = v[q + 6];
++		q += 7;
++		for (unsigned int b = 0; b < count; b++) {
++			if (q + 7 > len || v[q+6] > 32 || q + 7U + v[q+6] > len)
++				return false;
++			q += 7U + v[q+6];
++			total++;
++		}
++	}
++	return q == len && total > 0 && total <= I1905_MAX_PEER_BSSIDS;
++}
++
++/* Pick a single authorized slot. A dual-band or absent RF declaration
++ * cannot disambiguate two different credentials. Never send a teardown
++ * for a band outside the explicit selection. */
++static int fttr_select(const struct i1905_ctx *ctx, uint8_t rf)
++{
++	if (rf == 0 || rf > 3 || ctx->fttr_count > 2)
++		return -1;
++	for (uint8_t i = 0; i < ctx->fttr_count; ++i)
++		if ((ctx->fttr_profile[i].band_mask & rf) == rf)
++			return i;
++	return -1;
++}
++
++static bool fttr_allow_auth(struct fttr_sync_report *r, uint8_t band,
++			    uint16_t requested, uint16_t advertised,
++			    bool multistep, bool separate)
++{
++	if (requested == 0x0040U && !(advertised & 0x0040U)) {
++		r->no_sae |= band;
++		return false;
++	}
++	/* Vendor M8 builders may merge bands or force PSK compatibility. */
++	if (multistep && (separate || requested == 0x0040U)) {
++		r->incompatible |= band;
++		return false;
++	}
++	return true;
++}
++
++static void fttr_note_tx(struct fttr_sync_report *r, uint8_t band)
++{
++	r->sent |= band;
++	r->observed &= ~band;
++	r->no_sae &= ~band;
++	r->incompatible &= ~band;
++}
++
+ static void handle_controller_wsc_m1(struct i1905_ctx *ctx, int rx_ifindex,
+ 				     const char *rx_ifname, const uint8_t src_mac[6],
+ 				     uint16_t rx_mid, const uint8_t *opt_ruid,
+@@ -2073,6 +2133,24 @@
  	uint8_t cur_band = (m1.rf_bands == 2) ? 1U : ((m1.rf_bands == 4) ? 2U : 0U);
  	struct i1905_peer *peer = find_or_alloc_peer(ctx, peer_al, src_mac,
  						     rx_ifindex, rx_ifname, now_mono);
@@ -11,14 +83,82 @@ index 6931996..e55ce26 100644
 +	 * enrolled peers. Keep the original WPS gate below it. */
 +	if (!peer || !ctx->is_controller || !ctx->wps_gate_1905 ||
 +	    ctx->proto_mode != PROTO_MODE_EASYMESH_STD ||
-+	    now_mono >= ctx->pair_until_mono || ctx->bss_count != 1 ||
-+	    !ctx->bss[0].enabled || !ctx->bss[0].key[0] ||
++	    now_mono >= ctx->pair_until_mono || !ctx->fttr_count ||
 +	    memcmp(peer_al, ctx->fttr_target, 6) != 0)
++		return;
++	int idx = fttr_select(ctx, m1.rf_bands);
++	if (idx < 0) {
++		if (!m1.rf_bands || m1.rf_bands == 3U)
++			peer->fttr.ambiguous = true;
++		return;
++	}
++	ctx->bss[0] = ctx->fttr_profile[idx];
++	ctx->bss_count = 1;
++	if (!ctx->bss[0].enabled || !ctx->bss[0].key[0])
 +		return;
  	if (peer) {
  		/*
  		 * Keep native ZWRT<->ZWRT pairing on ZML2 in zwrt_hybrid mode so WSC M2
-@@ -3184,6 +3193,16 @@ static void handle_controller_wsc_tlv(struct i1905_ctx *ctx, int rx_ifindex,
+@@ -2123,6 +2201,11 @@
+ 			return;
+ 		}
+ 
++		if (!fttr_allow_auth(&peer->fttr, m1.rf_bands, ctx->bss[0].wsc_auth,
++				     m1.auth_flags, peer->is_tplink_ez ||
++				     strcmp(peer->vendor, "TP-Link") == 0,
++				     ctx->fttr_count != 1 || ctx->bss[0].band_mask != 3U))
++			return;
+ 		/* E6-026 Counter-Proof: Dual-5G tri-band agents emit two 5G M1s with distinct RUIDs */
+ 		bool same_ruid = !opt_ruid ||
+ 				 (memcmp(peer->last_m1_ruid[cur_band], opt_ruid, 6U) == 0);
+@@ -2197,13 +2280,8 @@
+ 	}
+ 
+ 	if (built == 0) {
+-		size_t m2_len = 0;
+-		struct i1905_bss_cfg dummy;
+-		memset(&dummy, 0, sizeof(dummy));
+-		if (build_single_wsc_m2(ctx, m1_raw, m1_len, &m1, peer, peer_al, pub_r, dhkey,
+-					&dummy, false, true, single_m2_for_8step,
+-					m2_buf, sizeof(m2_buf), &m2_len, sess))
+-			(void)tlv_put(tlvs, sizeof(tlvs), &off, TLV_WSC, m2_buf, (uint16_t)m2_len);
++		zm_memzero_explicit(dhkey, sizeof(dhkey));
++		return;
+ 	}
+ 	zm_memzero_explicit(dhkey, sizeof(dhkey));
+ 
+@@ -2224,6 +2302,7 @@
+ 			peer->wsc_last_stage = 2U;
+ 			/* 2-step Agents (ZTE/Multi-AP) complete at M2; TP-Link upgrades to 8/15 on M8/Done */
+ 			if (!single_m2_for_8step) {
++				fttr_note_tx(&peer->fttr, m1.rf_bands);
+ 				peer->wsc_provisioned = true;
+ 				enroll_mac_runtime(ctx, peer, peer_al, rx_ifname);
+ 			}
+@@ -3072,6 +3151,7 @@
+ 		if (peer) {
+ 			peer->wsc_provisioned = true;
+ 			peer->wsc_last_stage = 8U;
++			fttr_note_tx(&peer->fttr, s->rf_bands & 3U);
+ 			enroll_mac_runtime(ctx, peer, s->al_mac, rx_ifname);
+ 		}
+ 		if (ctx->ev_cb) {
+@@ -3170,6 +3250,14 @@
+ 		off += 4U + alen;
+ 	}
+ 	struct wsc_registrar_sess *s = wsc_find_sess(ctx, src_mac, has_n2 ? n2 : NULL, now_mono);
++	/* Never infer success from an SSID if the selected peer reported a
++	 * failure. Its NACK may have no nonce or concern a previous radio,
++	 * so block steering for this request instead of guessing the band. */
++	struct i1905_peer *p = find_peer_by_src_or_al(ctx, src_mac);
++	if (p && p->fttr.requested && !memcmp(p->al_mac, ctx->fttr_target, 6)) {
++		p->fttr.nack = true;
++		p->fttr.nack_code = cfg_err;
++	}
+ 	if (s)
+ 		wsc_clear_sess(s);
+ 	char ddetail[64];
+@@ -3184,6 +3272,21 @@
  {
  	uint8_t mtype = wsc_peek_msg_type(wsc, wsc_len);
  
@@ -27,15 +167,20 @@ index 6931996..e55ce26 100644
 +	 * direct attachment: the Ethernet source must match the selected AL. */
 +	if (!ctx->is_controller || !ctx->wps_gate_1905 ||
 +	    ctx->proto_mode != PROTO_MODE_EASYMESH_STD ||
-+	    now_mono >= ctx->pair_until_mono || !ctx->fttr_profile.enabled ||
++	    now_mono >= ctx->pair_until_mono || !ctx->fttr_count ||
 +	    memcmp(src_mac, ctx->fttr_target, 6) != 0)
 +		return;
-+	ctx->bss[0] = ctx->fttr_profile;
-+	ctx->bss_count = 1;
++	if (mtype != WSC_MSG_M1 && mtype != WSC_MSG_NACK) {
++		if (ctx->fttr_count != 1 || ctx->fttr_profile[0].band_mask != 3U ||
++		    ctx->fttr_profile[0].wsc_auth == 0x0040U)
++			return;
++		ctx->bss[0] = ctx->fttr_profile[0];
++		ctx->bss_count = 1;
++	}
  	switch (mtype) {
  	case WSC_MSG_M1:
  		handle_controller_wsc_m1(ctx, rx_ifindex, rx_ifname, src_mac,
-@@ -3211,6 +3230,8 @@ static void handle_controller_wsc_tlv(struct i1905_ctx *ctx, int rx_ifindex,
+@@ -3211,6 +3314,8 @@
  	default:
  		break;
  	}
@@ -44,24 +189,138 @@ index 6931996..e55ce26 100644
  }
  
  /* Slave / Enrollee WSC M1 builder & M2 decryptor (D-035, R2-005..R2-011) */
-diff --git a/zte-meshd/src/zte_mesh_1905.h b/zte-meshd/src/zte_mesh_1905.h
-index f0809c6..d14b147 100644
+@@ -3476,27 +3581,16 @@
+ 		    !tlv_put(tlvs, sizeof(tlvs), &off, TLV_SUPPORTED_FREQ_BAND, &band, 1) ||
+ 		    !tlv_put_zte_dev_iden_ext(ctx, tlvs, sizeof(tlvs), &off))
+ 			return -ENOSPC;
++		if (ctx->fttr_count == 1 && !(ctx->fttr_profile[0].band_mask & (1U << band)))
++			continue;
+ 		rc = send_cmdu_tlvs(ctx, ctx->default_ifindex, I1905_MCAST_MAC,
+ 				    CMDU_AP_AUTOCONFIG_RENEW, alloc_mid(ctx),
+ 				    true, tlvs, off);
+-	}
+-
+-	/*
+-	 * TP-Link EasyMesh REs drop plaintext CMDU 0x000A once pairwise encryption
+-	 * is established (dms @ 0x6e5cd8 whitelist excludes 0x000A). Push updated
+-	 * wlan_bs / wlan_host_2g / wlan_host_5g directly via encrypted sub=0x6A TPDS.
+-	 */
+-	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
+-		struct i1905_peer *p = &ctx->peers[i];
+-		if (!p->used || !p->is_tplink_ez || !p->tp_pw_ready)
+-			continue;
+-		if (p->tp_ageout_until_mono > 0 && ctx->last_disc_mono > 0 &&
+-		    p->tp_ageout_until_mono > ctx->last_disc_mono)
+-			continue;
+-		p->tp_wlan_sync_tries = 0;
+-		p->tp_wlan_sync_mono = ctx->last_tick_mono;
+-		(void)tp_send_wireless_config_peer(ctx, p, false, false);
+-	}
++		if (rc < 0)
++			return rc;
++	}
++
++	/* Never dispatch the vendor-wide wireless update from a single-node job. */
+ 	return rc;
+ }
+ 
+@@ -6454,6 +6548,13 @@
+ 					}
+ 				}
+ 				peer_rebind_bss_and_sta_bands(peer);
++				if (q == l && fttr_complete_bss(v, l) && peer->bssid_count > 0 &&
++				    memcmp(src_mac, peer->al_mac, 6) == 0) {
++					peer->fttr.observed = peer->fttr.sent;
++					peer->fttr.last_bss_mono = now_mono;
++				} else {
++					peer->fttr.observed = 0;
++				}
+ 			} else if (t == TLV_MAP_ASSOCIATED_CLIENTS && l >= 1U) {
+ 				uint8_t old_cnt = peer->sta_count;
+ 				uint8_t old_macs[I1905_MAX_STAS_PER_PEER][6];
+@@ -7559,6 +7660,15 @@
+ 			const uint8_t *v = tlvs + p + 3U;
+ 			if (t == TLV_MAP_STEERING_BTM_REPORT && l >= 13U) {
+ 				uint8_t status = v[12];
++				if (peer && peer->fttr.steer_mono > 0 && !peer->fttr.btm_reported &&
++				    now_mono - peer->fttr.steer_mono <= 30 &&
++				    !memcmp(peer->al_mac, src_mac, 6) &&
++				    !memcmp(peer->fttr.steer_from, v, 6) &&
++				    !memcmp(peer->fttr.steer_sta, v + 6, 6) &&
++				    (l == 13 || (l >= 19 && !memcmp(peer->fttr.steer_to, v + 13, 6)))) {
++					peer->fttr.btm_status = status;
++					peer->fttr.btm_reported = true;
++				}
+ 				if (status == 0U)
+ 					ctx->btm_report_ok++;
+ 				else
 --- a/zte-meshd/src/zte_mesh_1905.h
 +++ b/zte-meshd/src/zte_mesh_1905.h
-@@ -452,6 +452,8 @@ struct i1905_ctx {
+@@ -271,7 +271,20 @@
+ 	uint8_t local_if_mac[6];
+ };
+ 
++/* Only non-secret verification data survives a pairing window. */
++struct fttr_sync_report {
++	uint8_t requested, sent, observed, no_sae, incompatible;
++	bool ambiguous, nack;
++	uint16_t nack_code;
++	int64_t steer_mono;
++	uint8_t steer_from[6], steer_sta[6], steer_to[6], btm_status;
++	bool btm_reported;
++	char ssid[2][33];
++	int64_t last_bss_mono;
++};
++
+ struct i1905_peer {
++	struct fttr_sync_report fttr;
+ 	bool used;
+ 	bool is_1905;
+ 	bool is_zte_oem;
+@@ -452,6 +465,9 @@
  	int default_ifindex;
  	int wan_ifindex;
  	int64_t pair_until_mono;
 +	uint8_t fttr_target[6];
-+	struct i1905_bss_cfg fttr_profile;
++	uint8_t fttr_count;
++	struct i1905_bss_cfg fttr_profile[2];
  	int64_t diag_until_mono;
  	int64_t last_disc_mono;
  	int64_t last_tick_mono;
-diff --git a/zte-meshd/src/zte_mesh_transport.c b/zte-meshd/src/zte_mesh_transport.c
-index 6503dde..569fdb1 100644
 --- a/zte-meshd/src/zte_mesh_transport.c
 +++ b/zte-meshd/src/zte_mesh_transport.c
-@@ -993,12 +993,23 @@ static void nl_rx_cb(struct uloop_fd *u, unsigned int events)
+@@ -488,6 +488,20 @@
+ 
+ /* ---------------- L2 AF_PACKET (0x893A & 0x88CC) Callbacks ---------------- */
+ 
++/* Recheck at the socket boundary. Processing an earlier frame must not
++ * carry wireless settings past expiry or send them to some other peer. */
++static bool fttr_tx_allowed(const struct i1905_ctx *ctx, uint16_t type,
++			    const uint8_t dst[6], int64_t now)
++{
++	if (type != CMDU_AP_AUTOCONFIG_WSC && type != CMDU_AP_AUTOCONFIG_RENEW)
++		return true;
++	if (!ctx->is_controller || !ctx->wps_gate_1905 || !ctx->fttr_count ||
++	    ctx->proto_mode != PROTO_MODE_EASYMESH_STD ||
++	    now <= 0 || now >= ctx->pair_until_mono)
++		return false;
++	return type == CMDU_AP_AUTOCONFIG_RENEW || !memcmp(ctx->fttr_target, dst, 6);
++}
++
+ static int l2_eth_tx_cb(void *priv, int ifindex, const uint8_t dst_mac[6],
+ 			const uint8_t *payload, size_t payload_len)
+ {
+@@ -498,6 +512,9 @@
+ 	(void)priv;
+ 	if (g_l2_sock < 0 || out_if <= 0 || payload_len > 1500U)
+ 		return -ENETDOWN;
++	if (payload_len < 8U || !fttr_tx_allowed(&g_i1905, ((uint16_t)payload[2] << 8) |
++						 payload[3], dst_mac, mono_sec()))
++		return -EPERM;
+ 
+ 	memcpy(frame, dst_mac, 6);
+ 	memcpy(frame + 6, g_i1905.al_mac, 6);
+@@ -993,12 +1010,25 @@
  		uloop_timeout_set(&g_nl_debounce_timer, 400);
  }
  
@@ -70,7 +329,9 @@ index 6503dde..569fdb1 100644
 +	g_pair_until_mono = g_i1905.pair_until_mono = 0;
 +	g_i1905.bss_count = 0;
 +	memset(g_i1905.fttr_target, 0, sizeof(g_i1905.fttr_target));
-+	memset(&g_i1905.fttr_profile, 0, sizeof(g_i1905.fttr_profile));
++	g_i1905.fttr_count = 0;
++	zm_memzero_explicit(g_i1905.fttr_profile, sizeof(g_i1905.fttr_profile));
++	zm_memzero_explicit(g_i1905.wsc_sess, sizeof(g_i1905.wsc_sess));
 +	memset(g_i1905.bss, 0, sizeof(g_i1905.bss));
 +}
 +
@@ -80,12 +341,12 @@ index 6503dde..569fdb1 100644
  
  	refresh_lan_multicast(false);
  	lldp_prune_stale(&g_lldp, now);
-+	if (g_i1905.fttr_profile.enabled && now >= g_i1905.pair_until_mono)
++	if (g_i1905.fttr_count && now >= g_i1905.pair_until_mono)
 +		close_profile();
  	lldp_periodic_tx(now);
  	i1905_periodic_tick(&g_i1905, now);
  	uloop_timeout_set(t, i1905_has_pending_acks(&g_i1905) ? 500 :
-@@ -1251,6 +1262,7 @@ static const struct blobmsg_policy bss_slot_pol[__BSS_MAX] = {
+@@ -1251,6 +1281,7 @@
  enum {
  	CFG_TOKEN,
  	CFG_PAIR_SEC,
@@ -93,7 +354,7 @@ index 6503dde..569fdb1 100644
  	CFG_DIAG_SEC,
  	CFG_IFNAME,
  	CFG_WAN_IFNAME,
-@@ -1364,6 +1376,7 @@ static const struct blobmsg_policy lsta_pol[__LSTA_MAX] = {
+@@ -1364,6 +1395,7 @@
  
  static const struct blobmsg_policy cfg_pol[__CFG_MAX] = {
  	[CFG_TOKEN]          = { .name = "token",                 .type = BLOBMSG_TYPE_STRING },
@@ -101,37 +362,82 @@ index 6503dde..569fdb1 100644
  	[CFG_PAIR_SEC]       = { .name = "pair_sec",              .type = BLOBMSG_TYPE_INT32 },
  	[CFG_DIAG_SEC]       = { .name = "diag_sec",              .type = BLOBMSG_TYPE_INT32 },
  	[CFG_IFNAME]         = { .name = "ifname",                .type = BLOBMSG_TYPE_STRING },
-@@ -1697,7 +1710,7 @@ static int net_configure(struct ubus_context *ctx, struct ubus_object *obj,
+@@ -1421,6 +1453,9 @@
+ 
+ 	(void)obj; (void)method;
+ 	blobmsg_parse(cfg_pol, __CFG_MAX, tb, blob_data(msg), blob_len(msg));
++	if (tb[CFG_PAIR_SEC] && blobmsg_get_u32(tb[CFG_PAIR_SEC]) > 0 &&
++	    (now_mono <= 0 || now_mono < g_i1905.pair_until_mono))
++		return UBUS_STATUS_INVALID_ARGUMENT;
+ 
+ 	if (tb[CFG_TOKEN])
+ 		snprintf(g_token, sizeof(g_token), "%.*s",
+@@ -1697,16 +1732,26 @@
  		size_t rem;
  		uint8_t cnt = 0;
  
 -		memset(g_i1905.bss, 0, sizeof(g_i1905.bss));
-+		struct i1905_bss_cfg pending = {0};
++		struct i1905_bss_cfg pending[2] = {0};
++		uint8_t seen = 0;
++		bool valid = true;
  		blobmsg_for_each_attr(cur, tb[CFG_BSS_SLOTS], rem) {
  			struct blob_attr *sb[__BSS_MAX];
- 			if (cnt >= I1905_MAX_BSS_SLOTS)
-@@ -1706,7 +1719,8 @@ static int net_configure(struct ubus_context *ctx, struct ubus_object *obj,
+-			if (cnt >= I1905_MAX_BSS_SLOTS)
++			if (cnt >= 2) {
++				valid = false;
+ 				break;
++			}
+ 			blobmsg_parse(bss_slot_pol, __BSS_MAX, sb,
  				      blobmsg_data(cur), blobmsg_data_len(cur));
- 			if (!sb[BSS_SSID])
- 				continue;
+-			if (!sb[BSS_SSID])
+-				continue;
 -			struct i1905_bss_cfg *slot = &g_i1905.bss[cnt++];
-+			cnt++;
-+			struct i1905_bss_cfg *slot = &pending;
++			if (!sb[BSS_SSID] || !sb[BSS_KEY] || !sb[BSS_ENCRYPTION] || !sb[BSS_BAND_MASK] ||
++			    blobmsg_get_u32(sb[BSS_BAND_MASK]) > 3 ||
++			    strlen(blobmsg_get_string(sb[BSS_KEY])) < 8 ||
++			    strlen(blobmsg_get_string(sb[BSS_KEY])) > 63 ||
++			    strlen(blobmsg_get_string(sb[BSS_SSID])) > 32) {
++				valid = false;
++				break;
++			}
++			struct i1905_bss_cfg *slot = &pending[cnt++];
  			slot->enabled = !sb[BSS_ENABLED] || blobmsg_get_bool(sb[BSS_ENABLED]);
  			slot->band_mask = sb[BSS_BAND_MASK] ?
  					  (uint8_t)blobmsg_get_u32(sb[BSS_BAND_MASK]) : 0x03U;
-@@ -1732,7 +1746,9 @@ static int net_configure(struct ubus_context *ctx, struct ubus_object *obj,
+@@ -1718,10 +1763,14 @@
+ 				snprintf(slot->key, sizeof(slot->key), "%.*s",
+ 					 (int)(sizeof(slot->key) - 1U), blobmsg_get_string(sb[BSS_KEY]));
+ 			const char *enc = sb[BSS_ENCRYPTION] ? blobmsg_get_string(sb[BSS_ENCRYPTION]) : "sae-mixed";
+-			if (strcmp(enc, "none") == 0 || slot->key[0] == '\0') {
+-				slot->wsc_auth = 0x0001U;
+-				slot->wsc_encr = 0x0001U;
+-			} else if (strcmp(enc, "sae") == 0) {
++			if (!slot->band_mask || (seen & slot->band_mask) || !slot->enabled ||
++			    slot->is_backhaul || !slot->ssid[0] ||
++			    (strcmp(enc, "psk2") && strcmp(enc, "sae") && strcmp(enc, "sae-mixed"))) {
++				valid = false;
++				break;
++			}
++			seen |= slot->band_mask;
++			if (strcmp(enc, "sae") == 0) {
+ 				slot->wsc_auth = 0x0040U;
+ 				slot->wsc_encr = 0x0008U;
+ 			} else if (strcmp(enc, "sae-mixed") == 0) {
+@@ -1732,7 +1781,12 @@
  				slot->wsc_encr = 0x0008U;
  			}
  		}
 -		g_i1905.bss_count = cnt;
 +		close_profile();
-+		if (cnt == 1)
-+			g_i1905.fttr_profile = pending;
++		if (valid && cnt && tb[CFG_PAIR_SEC]) {
++			g_i1905.fttr_count = cnt;
++			memcpy(g_i1905.fttr_profile, pending, sizeof(pending));
++		}
++		zm_memzero_explicit(pending, sizeof(pending));
  		for (unsigned int pi = 0; pi < I1905_MAX_PEERS; pi++) {
  			g_i1905.peers[pi].tp_wlan_sync_tries = 0;
  			g_i1905.peers[pi].tp_wlan_sync_mono = 0;
-@@ -1751,8 +1767,14 @@ static int net_configure(struct ubus_context *ctx, struct ubus_object *obj,
+@@ -1751,8 +1805,37 @@
  
  	if (tb[CFG_PAIR_SEC]) {
  		int sec = (int)blobmsg_get_u32(tb[CFG_PAIR_SEC]);
@@ -140,15 +446,107 @@ index 6503dde..569fdb1 100644
 +		if (sec > 60)
 +			sec = 60;
 +		if (sec <= 0 || !tb[CFG_FTTR_TARGET] || !tb[CFG_BSS_SLOTS] ||
-+		    !g_i1905.fttr_profile.enabled || !g_i1905.fttr_profile.key[0] ||
++		    !g_i1905.fttr_count ||
 +		    !parse_unicast_mac(blobmsg_get_string(tb[CFG_FTTR_TARGET]), g_i1905.fttr_target)) {
 +			close_profile();
 +			sec = 0;
 +		}
++		if (sec > 0) {
++			struct i1905_peer *p = NULL;
++			for (unsigned int i = 0; i < I1905_MAX_PEERS; ++i) {
++				struct i1905_peer *v = &g_i1905.peers[i];
++				if (v->used && !memcmp(v->al_mac, g_i1905.fttr_target, 6) &&
++				    !memcmp(v->src_mac, v->al_mac, 6) && v->hops <= 1 &&
++				    now_mono - v->last_seen_mono <= 45)
++					p = v;
++			}
++			if (!p) {
++				close_profile();
++				sec = 0;
++			} else {
++				memset(&p->fttr, 0, sizeof(p->fttr));
++				for (uint8_t i = 0; i < g_i1905.fttr_count; i++) {
++					const struct i1905_bss_cfg *slot = &g_i1905.fttr_profile[i];
++					p->fttr.requested |= slot->band_mask;
++					for (unsigned int band = 0; band < 2; ++band)
++						if (slot->band_mask & (1U << band))
++							memcpy(p->fttr.ssid[band], slot->ssid, sizeof(slot->ssid));
++				}
++			}
++		}
  		g_pair_until_mono = (sec > 0) ? (now_mono + (int64_t)sec) : 0;
  		g_i1905.pair_until_mono = g_pair_until_mono;
  		if (sec > 0) {
-@@ -2463,6 +2485,15 @@ int main(void)
+@@ -1823,7 +1906,9 @@
+ 	cmd = tb[IACT_CMD] ? blobmsg_get_string(tb[IACT_CMD]) : "";
+ 
+ 	if (strcmp(cmd, "renew") == 0) {
+-		rc = i1905_broadcast_renew(&g_i1905);
++		if (tb[IACT_DST_MAC] && parse_unicast_mac(blobmsg_get_string(tb[IACT_DST_MAC]), dmac) &&
++		    fttr_tx_allowed(&g_i1905, CMDU_AP_AUTOCONFIG_WSC, dmac, mono_sec()))
++			rc = i1905_broadcast_renew(&g_i1905);
+ 	} else if (strcmp(cmd, "slave_search") == 0) {
+ 		uint8_t band = tb[IACT_BAND] ? (uint8_t)blobmsg_get_u32(tb[IACT_BAND]) : 0U;
+ 		g_i1905.slave_done_bands = 0;
+@@ -1895,8 +1980,26 @@
+ 				tgt_p = tbssid;
+ 			uint8_t opcls = tb[IACT_OPCLASS] ? (uint8_t)blobmsg_get_u32(tb[IACT_OPCLASS]) : 0U;
+ 			uint8_t ch = tb[IACT_CH] ? (uint8_t)blobmsg_get_u32(tb[IACT_CH]) : 36U;
+-			rc = i1905_send_client_steering_req(&g_i1905, dmac, cur_p, smac,
+-							    tgt_p, opcls, ch);
++			int64_t now = mono_sec();
++			for (unsigned int i = 0; i < I1905_MAX_PEERS; ++i) {
++				struct i1905_peer *p = &g_i1905.peers[i];
++				if (!p->used || memcmp(p->al_mac, dmac, 6) ||
++				    memcmp(p->src_mac, dmac, 6) || p->hops > 1 ||
++				    !cur_p || !tgt_p || !opcls || !ch || !p->fttr.observed ||
++				    p->fttr.nack || now - p->fttr.last_bss_mono > 45 ||
++				    now < g_i1905.pair_until_mono)
++					continue;
++				rc = i1905_send_client_steering_req(&g_i1905, dmac, cur_p, smac,
++								    tgt_p, opcls, ch);
++				if (rc == 0) {
++					p->fttr.steer_mono = now;
++					p->fttr.btm_reported = false;
++					memcpy(p->fttr.steer_sta, smac, 6);
++					memcpy(p->fttr.steer_from, cur_p, 6);
++					memcpy(p->fttr.steer_to, tgt_p, 6);
++				}
++				break;
++			}
+ 		} else if (strcmp(cmd, "zte_reboot") == 0) {
+ 			rc = i1905_send_zte_node_reboot(&g_i1905, dmac);
+ 		} else if (strcmp(cmd, "zte_light_on") == 0) {
+@@ -1970,6 +2073,28 @@
+ 		blobmsg_add_u8(&b, "is_zwrt", p->is_zwrt);
+ 		blobmsg_add_u8(&b, "is_enrolled", p->is_enrolled);
+ 		blobmsg_add_u8(&b, "wsc_provisioned", p->wsc_provisioned);
++		blobmsg_add_u8(&b, "fttr_direct", p->hops <= 1 && !memcmp(p->al_mac, p->src_mac, 6));
++		blobmsg_add_u32(&b, "fttr_requested", p->fttr.requested);
++		blobmsg_add_u32(&b, "fttr_sent", p->fttr.sent);
++		blobmsg_add_u32(&b, "fttr_observed", p->fttr.observed);
++		blobmsg_add_u32(&b, "fttr_no_sae", p->fttr.no_sae);
++		blobmsg_add_u32(&b, "fttr_incompatible", p->fttr.incompatible);
++		blobmsg_add_u8(&b, "fttr_ambiguous", p->fttr.ambiguous);
++		blobmsg_add_u8(&b, "fttr_nack", p->fttr.nack);
++		blobmsg_add_u32(&b, "fttr_nack_code", p->fttr.nack_code);
++		if (p->fttr.steer_mono > 0 && now - p->fttr.steer_mono <= 60) {
++			const uint8_t *sta = p->fttr.steer_sta;
++			char addr[18];
++			snprintf(addr, sizeof(addr), "%02x:%02x:%02x:%02x:%02x:%02x",
++				 sta[0], sta[1], sta[2], sta[3], sta[4], sta[5]);
++			blobmsg_add_string(&b, "fttr_steered_sta", addr);
++			blobmsg_add_u8(&b, "fttr_btm_reported", p->fttr.btm_reported);
++			blobmsg_add_u32(&b, "fttr_btm_status", p->fttr.btm_status);
++		}
++		blobmsg_add_string(&b, "fttr_ssid2", p->fttr.ssid[0]);
++		blobmsg_add_string(&b, "fttr_ssid5", p->fttr.ssid[1]);
++		blobmsg_add_u32(&b, "fttr_bss_age", p->fttr.last_bss_mono > 0 ?
++				(uint32_t)(now - p->fttr.last_bss_mono) : UINT32_MAX);
+ 		blobmsg_add_u8(&b, "cap_reported", p->cap_reported);
+ 		blobmsg_add_u32(&b, "map_profile", p->map_profile);
+ 		if ((p->bsta_mac[0] | p->bsta_mac[1] | p->bsta_mac[2] |
+@@ -2463,6 +2588,15 @@
  
  	(void)read_if_hwaddr(g_ifname, init_mac);
  	i1905_init(&g_i1905, init_mac, l2_eth_tx_cb, l2_event_to_ubus_cb, NULL);
@@ -164,20 +562,18 @@ index 6503dde..569fdb1 100644
  	lldp_init(&g_lldp);
  
  	g_l2_sock = socket(AF_PACKET, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC,
-diff --git a/zte-meshd/Makefile b/zte-meshd/Makefile
-index 734f2f2..695a7fd 100644
 --- a/zte-meshd/Makefile
 +++ b/zte-meshd/Makefile
-@@ -4,7 +4,7 @@ include $(INCLUDE_DIR)/kernel.mk
+@@ -4,7 +4,7 @@
  
  PKG_NAME:=zte-meshd
  PKG_VERSION:=3.0.0
 -PKG_RELEASE:=8
-+PKG_RELEASE:=9
++PKG_RELEASE:=10
  PKG_FILE_DEPENDS:=$(CURDIR)/src $(CURDIR)/files
  PKG_LICENSE:=GPL-2.0-only
  
-@@ -14,8 +14,8 @@ define Package/zte-meshd
+@@ -14,8 +14,8 @@
    SECTION:=net
    CATEGORY:=Network
    SUBMENU:=Wireless
@@ -188,7 +584,7 @@ index 734f2f2..695a7fd 100644
             +ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +ucode-mod-uloop
  endef
  
-@@ -47,26 +47,11 @@ define Build/Compile
+@@ -47,26 +47,11 @@
  endef
  
  define Package/zte-meshd/install
@@ -216,8 +612,6 @@ index 734f2f2..695a7fd 100644
  endef
  
  $(eval $(call BuildPackage,zte-meshd))
-diff --git a/luci-app-zte-mesh/Makefile b/luci-app-zte-mesh/Makefile
-index 2ea30ed..b4a3f3a 100644
 --- a/luci-app-zte-mesh/Makefile
 +++ b/luci-app-zte-mesh/Makefile
 @@ -1,13 +1,13 @@
@@ -232,7 +626,7 @@ index 2ea30ed..b4a3f3a 100644
  PKG_NAME:=luci-app-zte-mesh
  PKG_VERSION:=3.0.0
 -PKG_RELEASE:=4
-+PKG_RELEASE:=5
++PKG_RELEASE:=6
  PKG_LICENSE:=GPL-2.0-only
  
  include $(TOPDIR)/feeds/luci/luci.mk

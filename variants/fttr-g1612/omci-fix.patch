@@ -1,0 +1,656 @@
+--- a/zte-fttrd/src/omci_olt.c
++++ b/zte-fttrd/src/omci_olt.c
+@@ -127,6 +127,8 @@
+ #define OMCI_TIMEOUT_SLOW_MS	3000	/* MIB reset, and the upload snapshot */
+ #define OMCI_RESENDS		3U
+ #define OMCI_MAX_UPLOAD		4096U
++#define OMCI_RECOVERY_MS	15000LL
++#define OMCI_ACT_GET_NEXT	0x5aU
+ 
+ #define OMCI_BRIDGE		1U	/* ME 45 */
+ #define OMCI_DEF_TCONT		0x8001U
+@@ -408,19 +410,67 @@
+  * after all normal writes and ME47 readbacks. No retry of an ambiguous
+  * write, no overwrite of an existing instance and no speculative delete. */
+ enum veip_step {
+-	V_MODEL, V_MARKER, V_FREE, V_CREATE, V_TPID, V_UNTAG, V_SINGLE, V_DOUBLE
++	V_MODEL, V_MARKER, V_FREE, V_CREATE, V_TPID, V_UNTAG, V_SINGLE, V_DOUBLE,
++	V_ASSOC, V_TPID_CHECK, V_SIZE, V_ROWS_0, V_ROWS_1
+ };
++
++/* Only accept our three exact default filters, once each, in any order.
++ * The two baseline responses split the middle row at byte 29. */
++static void omci_veip_row(uint8_t row[16], unsigned int step)
++{
++	memset(row, 0, 16);
++	row[0] = step == V_DOUBLE ? 0xe8U : 0xf8U;
++	row[4] = step == V_UNTAG ? 0xf8U : 0xe8U;
++	row[9] = row[13] = 0x0fU;
++}
++
++static bool omci_veip_rows_ok(const uint8_t table[48])
++{
++	for (unsigned int i = V_UNTAG; i <= V_DOUBLE; ++i) {
++		uint8_t row[16];
++		omci_veip_row(row, i);
++		if (memcmp(table, row, 16) && memcmp(table + 16, row, 16) &&
++		    memcmp(table + 32, row, 16))
++			return false;
++	}
++	return true;
++}
++
++static const char *omci_veip_gate(const struct fttr_onu *o)
++{
++	const struct fttr_omci_diag *d = &o->diag;
++
++	if (!d->guard || o->prov_failed || d->issue)
++		return "guard";
++	if (!d->mib_total || d->mib_received != d->mib_total || !o->omci_tcont_seen)
++		return "mib";
++	if (!o->omci_has_veip || d->veip_ambiguous || o->omci_veip != 0x0101U)
++		return "instance";
++	if (!d->veip_confirmed || d->rejected || !d->check_total || d->check_ok != d->check_total)
++		return "bridge";
++	if (d->has_ext_vlan)
++		return "conflict";
++	if (o->omci_is_zwrt || o->omci_zwrt_last)
++		return "zwrt";
++	return NULL;
++}
++
++static const char *omci_veip_stage(const struct fttr_onu *o)
++{
++	static const char *const names[] = {
++		"model", "marker", "free", "create", "tpid", "untag", "single", "double",
++		"read_assoc", "read_tpid", "read_size", "read_rows", "read_rows"
++	};
++	unsigned int i = o->prov_step - o->diag.check_total;
++	return i <= V_ROWS_1 ? names[i] : "guard";
++}
+ 
+ static bool omci_veip_req(const struct fttr_onu *o, struct omci_req *r)
+ {
+ 	const struct fttr_omci_diag *d = &o->diag;
+ 	unsigned int step = o->prov_step - d->check_total;
+ 
+-	if (d->veip_profile != VEIP_PENDING || !d->guard || d->rejected ||
+-	    !d->veip_confirmed || !o->omci_has_veip || o->omci_veip != 0x0101U ||
+-	    d->has_ext_vlan || o->omci_is_zwrt || o->omci_zwrt_last ||
+-	    !d->mib_total || d->mib_received != d->mib_total ||
+-	    !d->check_total || d->check_ok != d->check_total || o->prov_failed)
++	if (d->veip_profile != VEIP_PENDING || omci_veip_gate(o))
+ 		return false;
+ 	r->type = OMCI_ACT_GET;
+ 	if (step == V_MODEL) {
+@@ -436,6 +486,19 @@
+ 	r->me_class = 171U;
+ 	r->me_inst = 0xf001U;
+ 	switch (step) {
++	case V_SIZE:
++	case V_ROWS_0:
++	case V_ROWS_1:
++		put16(r->c, 0x0400U);
++		if (step != V_SIZE) {
++			r->type = OMCI_ACT_GET_NEXT;
++			put16(r->c + 2, (uint16_t)(step - V_ROWS_0));
++		}
++		return true;
++	case V_TPID_CHECK:
++		put16(r->c, 0x3800U);
++		return true;
++	case V_ASSOC:
+ 	case V_FREE:
+ 		put16(r->c, 0x8200U);
+ 		return true;
+@@ -456,21 +519,54 @@
+ 		/* One default filter row per Set. Wildcard VID, preserve tags. */
+ 		r->type = OMCI_ACT_SET;
+ 		put16(r->c, 0x0400U);
+-		r->c[2] = step == V_DOUBLE ? 0xe8U : 0xf8U;
+-		r->c[6] = step == V_UNTAG ? 0xf8U : 0xe8U;
+-		r->c[11] = r->c[15] = 0x0fU;
++		omci_veip_row(r->c + 2, step);
+ 		return true;
+ 	default:
+ 		return false;
+ 	}
+ }
+ 
++/* GETs only after all writes were acknowledged. Unknown is not a
++ * mismatch. In either case leave the instance untouched. */
++static void omci_veip_read(struct fttr_omci_diag *d, unsigned int step, const uint8_t *c)
++{
++	const uint16_t mask = step == V_ASSOC ? 0x8200U : step == V_TPID_CHECK ? 0x3800U : 0x0400U;
++	const uint8_t *v = c + 3;
++
++	if (c[0] || get16(c + 1) != mask) {
++		d->veip_readback = c[0] == 5U ? "mismatch" : "unknown";
++	} else if (step == V_ASSOC) {
++		if (!v[0] && get16(v + 1) == OMCI_BP_VEIP)
++			return;
++		d->veip_readback = "mismatch";
++	} else if (step == V_TPID_CHECK) {
++		if (get16(v) == 0x8100U && get16(v + 2) == 0x8100U && !v[4])
++			return;
++		d->veip_readback = "mismatch";
++	} else if (step == V_SIZE) {
++		if (!get16(v) && get16(v + 2) == sizeof(d->table))
++			return;
++		d->veip_readback = "mismatch";
++	} else if (step == V_ROWS_0) {
++		memcpy(d->table, v, 29);
++		return;
++	} else {
++		memcpy(d->table + 29, v, sizeof(d->table) - 29);
++		d->veip_readback = omci_veip_rows_ok(d->table) ? "ok" : "mismatch";
++	}
++	d->veip_profile = VEIP_APPLIED; /* ACK received; verdict includes readback */
++}
++
+ static void omci_veip_reply(struct fttr_onu *o, const uint8_t *c)
+ {
+ 	struct fttr_omci_diag *d = &o->diag;
+ 	unsigned int step = o->prov_step - d->check_total;
+ 
+ 	d->veip_result = c[0];
++	if (step >= V_ASSOC) {
++		omci_veip_read(d, step, c);
++		return;
++	}
+ 	if (step == V_MODEL) {
+ 		char name[21] = {0};
+ 		unsigned int n = 0;
+@@ -481,8 +577,11 @@
+ 		}
+ 		while (n && name[n - 1U] == ' ')
+ 			name[--n] = 0;
++		const char *model = name;
++		while (*model == ' ')
++			model++;
+ 		if (c[0] || get16(c + 1) != 0x8000U ||
+-		    (strcmp(name, "G1612") && strcmp(name, "ZXHN G1612")))
++		    (strcmp(model, "G1612") && strcmp(model, "ZXHN G1612")))
+ 			d->veip_profile = VEIP_SKIPPED;
+ 	} else if (step == V_MARKER) {
+ 		/* Positive marker or no definitive negative answer: never write. */
+@@ -495,7 +594,7 @@
+ 		d->veip_profile = step == V_CREATE ?
+ 			(c[0] == 7U ? VEIP_EXISTS : VEIP_REJECTED) : VEIP_PARTIAL;
+ 	} else if (step == V_DOUBLE) {
+-		d->veip_profile = VEIP_APPLIED;
++		d->veip_readback = "pending";
+ 	}
+ }
+ 
+@@ -551,14 +650,38 @@
+ 	}
+ }
+ 
++/* Explicit refusal, incomplete inventory and unsupported readback are
++ * different from a verified service. Do not restart a partially working ONU
++ * or unlock a global laser reset on the strength of a diagnostic failure. */
++static const char *omci_verdict(const struct fttr_onu *o)
++{
++	const struct fttr_omci_diag *d = &o->diag;
++	if (d->issue)
++		return d->issue;
++	if (o->prov_failed)
++		return "required";
++	if (!d->mib_total || d->mib_received != d->mib_total || !o->omci_tcont_seen)
++		return "mib";
++	if (!o->omci_uni_cnt && !o->omci_has_veip)
++		return "no_port";
++	if (d->rejected)
++		return "rejected";
++	if (d->check_mismatch || d->check_unknown)
++		return "bridge";
++	if (d->veip_profile != VEIP_OFF &&
++	    (d->veip_profile != VEIP_APPLIED || !d->veip_readback || strcmp(d->veip_readback, "ok")))
++		return "veip";
++	return NULL;
++}
++
+ static void omci_prov_send(struct fttr_ctx *ctx, struct fttr_onu *onu, bool resend)
+ {
+ 	struct omci_req r;
+ 	uint16_t seq = ctx->omci_tid_seq;
+ 	bool have = omci_prov_req(onu, &r);
+ 
+-	/* Only after all writes, including the management VLAN. Readback cannot
+-	 * fail provisioning, change the management probe, or initiate a reset. */
++	/* After regular writes. Readback affects the verdict, not admission,
++	 * the management probe or the reset budget. */
+ 	if (!have && onu->prov_phase == OMCI_PROV_CONFIG && !onu->prov_failed &&
+ 	    !onu->diag.checking && onu->diag.check_total) {
+ 		onu->diag.checking = true;
+@@ -569,15 +692,24 @@
+ 		bool ok = onu->prov_phase == OMCI_PROV_CONFIG && !onu->prov_failed;
+ 
+ 		onu->diag.checking = false;
+-		if (onu->diag.veip_profile == VEIP_PENDING)
++		if (onu->diag.veip_profile == VEIP_PENDING) {
++			onu->diag.veip_stage = omci_veip_gate(onu);
+ 			onu->diag.veip_profile = VEIP_SKIPPED;
++		}
++		onu->diag.issue = omci_verdict(onu);
+ 		onu->diag.finished = true;
+-		onu->diag.failed = !ok;
++		onu->diag.failed = !ok || onu->diag.issue;
+ 		if (!ok)
+ 			onu->diag.check_total = 0U;
+ 		onu->prov_phase = OMCI_PROV_IDLE;
+ 		onu->omci_timeouts = 0U;
+ 		if (ok && onu->state == ONU_STATE_O5_OPERATION) {
++			if (onu->diag.failed) {
++				onu->state = ONU_STATE_OMCI_DEGRADED;
++				fprintf(stderr, "zte-fttrd: onu=%u incomplete OMCI service (%s)\n",
++					onu->onu_id, onu->diag.issue);
++				return;
++			}
+ 			onu->state = ONU_STATE_OMCI_SYNCED;
+ 			onu->reregs = 0U;
+ 			onu->omci_relocks = 0U;
+@@ -588,6 +720,8 @@
+ 		return;
+ 	}
+ 
++	if (onu->diag.checking && onu->prov_step >= onu->diag.check_total)
++		onu->diag.veip_stage = omci_veip_stage(onu);
+ 	if (resend) {
+ 		/* Same transaction ID, so a slow ONU cannot answer twice */
+ 		ctx->omci_tid_seq = (uint16_t)(onu->prov_tid - 1U);
+@@ -618,6 +752,7 @@
+ 	onu->diag.mib_received = 0U;
+ 	onu->diag.mib_total = 0U;
+ 	onu->diag.has_ext_vlan = false;
++	onu->diag.veip_ambiguous = false;
+ 	onu->omci_uni_cnt = 0U;
+ 	memset(onu->omci_uni, 0, sizeof(onu->omci_uni));
+ 	onu->omci_has_veip = false;
+@@ -648,8 +783,10 @@
+ 	onu->diag.active = true;
+ 	onu->diag.guard = ctx->native_auto == FTTR_NATIVE_G7615V2 &&
+ 			  ctx->cfg.omci_g1612_sn[0] && !strcmp(ctx->cfg.omci_g1612_sn, onu->sn);
+-	if (onu->diag.guard && ctx->cfg.omci_g1612_veip)
++	if (onu->diag.guard && ctx->cfg.omci_g1612_veip) {
+ 		onu->diag.veip_profile = VEIP_PENDING;
++		onu->diag.veip_stage = "mib";
++	}
+ 	omci_clear_snapshot(onu);
+ 	/* Fixed for the whole run, so every step and its reply agree */
+ 	onu->omci_mgmt_vid = ctx->cfg.mgmt_enabled ? ctx->cfg.mgmt_vid : 0U;
+@@ -703,6 +840,8 @@
+ 			onu->omci_uni[onu->omci_uni_cnt++] = inst;
+ 		break;
+ 	case 329U: /* VEIP */
++		if (onu->omci_has_veip && inst != onu->omci_veip)
++			onu->diag.veip_ambiguous = true;
+ 		if (!onu->omci_has_veip || inst < onu->omci_veip)
+ 			onu->omci_veip = inst;
+ 		onu->omci_has_veip = true;
+@@ -1038,7 +1177,8 @@
+ }
+ 
+ /* Unlike a full provisioning retry, getting a fresh snapshot does not
+- * reset the ONU's MIB. Stop after two unusable snapshots in this run. */
++ * reset the ONU's MIB. One immediate retry, then one final snapshot
++ * after a cooldown. No extra resets, re-registration or laser changes. */
+ static void omci_bad_snapshot(struct fttr_ctx *ctx, struct fttr_onu *onu)
+ {
+ 	struct fttr_omci_diag *d = &onu->diag;
+@@ -1049,11 +1189,16 @@
+ 		d->first_received = d->mib_received;
+ 		d->first_total = d->mib_total;
+ 		d->mib_retried = true;
++		d->recovery_count++;
+ 		omci_clear_snapshot(onu);
+ 		omci_prov_enter(ctx, onu, OMCI_PROV_UPLOAD);
+ 		return;
+ 	}
+ 	d->mib_stopped = true;
++	if (!d->issue)
++		d->issue = "mib";
++	if (d->recovery_count == 1U && !strcmp(d->issue, "mib"))
++		d->recover_at_ms = fttr_mono_ms() + OMCI_RECOVERY_MS;
+ 	if (d->veip_profile == VEIP_PENDING)
+ 		d->veip_profile = VEIP_SKIPPED;
+ 	d->finished = true;
+@@ -1071,7 +1216,7 @@
+ 	if (r->mgmt || (r->me_class != 45U && r->me_class != 47U &&
+ 			r->me_class != 11U && r->me_class != 329U))
+ 		return;
+-	if (result && result != 7U) {
++	if (result && !(result == 7U && r->type == OMCI_ACT_CREATE)) {
+ 		if (!d->rejected) {
+ 			d->reject_me = r->me_class;
+ 			d->reject_inst = r->me_inst;
+@@ -1122,9 +1267,23 @@
+ 		return;
+ 
+ 	if (onu->prov_phase == OMCI_PROV_CONFIG && onu->diag.checking) {
+-		if (onu->prov_step < onu->diag.check_total)
+-			omci_port_reply(onu, f->content);
+-		else
++		if (f->msg_type != (0x20U | (r.type & 0x1fU)))
++			return;
++		if (onu->prov_step < onu->diag.check_total) {
++			struct fttr_omci_diag *d = &onu->diag;
++			const uint8_t *v = f->content;
++			/* Confirm a missing or mismatched instance once, with a new
++			 * transaction. Never repeat a Create/Set on this path. */
++			if (!d->port_rechecked && (v[0] == 5U ||
++			    (!v[0] && get16(v + 1) == 0xf000U &&
++			     memcmp(v + 3, d->ports[onu->prov_step].attrs, sizeof(d->ports[0].attrs))))) {
++				d->port_rechecked = true;
++				d->recovery_count++;
++				omci_prov_send(ctx, onu, false);
++				return;
++			}
++			omci_port_reply(onu, v);
++		} else
+ 			omci_veip_reply(onu, f->content);
+ 		onu->prov_step++;
+ 		omci_prov_send(ctx, onu, false);
+@@ -1138,9 +1297,11 @@
+ 
+ 	switch (onu->prov_phase) {
+ 	case OMCI_PROV_RESET:
+-		if (f->content[0] != 0U)
++		if (f->content[0] != 0U) {
++			onu->diag.issue = "reset";
+ 			fprintf(stderr, "zte-fttrd: onu=%u MIB reset result %u\n",
+ 				onu->onu_id, f->content[0]);
++		}
+ 		omci_prov_enter(ctx, onu, OMCI_PROV_UPLOAD);
+ 		return;
+ 	case OMCI_PROV_UPLOAD:
+@@ -1173,8 +1334,8 @@
+ 			break;
+ 		}
+ 		omci_note_port(onu, &r, f->content[0]);
+-		/* 7 = the ME already existed */
+-		if (f->content[0] != 0U && f->content[0] != 7U) {
++		/* 7 means already present only for Create, never for unlock/Set. */
++		if (f->content[0] != 0U && !(f->content[0] == 7U && r.type == OMCI_ACT_CREATE)) {
+ 			fprintf(stderr, "zte-fttrd: onu=%u rejected ME %u inst 0x%x: result %u%s\n",
+ 				onu->onu_id, r.me_class, r.me_inst, f->content[0],
+ 				r.must ? "" : " (optional)");
+@@ -1206,8 +1367,34 @@
+ 			    o->prov_phase == OMCI_PROV_UPLOAD ||
+ 			    o->prov_phase == OMCI_PROV_OLTG;
+ 
+-		if (o->prov_phase == OMCI_PROV_IDLE)
++		if (o->prov_phase == OMCI_PROV_IDLE) {
++			struct fttr_omci_diag *d = &o->diag;
++			if (!d->recover_at_ms)
++				continue;
++			if (!d->guard || !d->mib_stopped || d->recovery_count != 1U ||
++			    !ctx->cfg.enabled || !ctx->laser_on || ctx->relight_pending ||
++			    !fttr_onu_service_open(ctx, o) || o->state != ONU_STATE_O5_OPERATION ||
++			    strcmp(ctx->cfg.omci_g1612_sn, o->sn) ||
++			    ctx->cfg.omci_g1612_veip != (d->veip_profile != VEIP_OFF) ||
++			    (ctx->cfg.mgmt_enabled ? ctx->cfg.mgmt_vid : 0U) != o->omci_mgmt_vid) {
++				d->recover_at_ms = 0;
++				continue;
++			}
++			pending = true;
++			if (now < d->recover_at_ms)
++				continue;
++			d->recover_at_ms = 0;
++			d->recovery_count++;
++			d->mib_stopped = d->finished = d->failed = o->prov_failed = false;
++			d->issue = NULL;
++			if (d->veip_profile != VEIP_OFF)
++				d->veip_profile = VEIP_PENDING;
++			if (o->omci_mgmt_vid)
++				o->omci_mgmt_state = FTTR_MGMT_PROBING;
++			omci_clear_snapshot(o);
++			omci_prov_enter(ctx, o, OMCI_PROV_UPLOAD);
+ 			continue;
++		}
+ 		if (!o->present || !o->online) {
+ 			o->prov_phase = OMCI_PROV_IDLE;
+ 			continue;
+@@ -1220,8 +1407,13 @@
+ 		 * total additional silence to one timeout, without link recovery. */
+ 		if (o->prov_phase == OMCI_PROV_CONFIG && o->diag.checking) {
+ 			if (o->prov_step >= o->diag.check_total) {
+-				o->diag.veip_profile = o->prov_step - o->diag.check_total > V_CREATE ?
+-					VEIP_PARTIAL : VEIP_TIMEOUT;
++				if (o->diag.veip_readback) {
++					o->diag.veip_profile = VEIP_APPLIED;
++					o->diag.veip_readback = "unknown";
++				} else {
++					o->diag.veip_profile = o->prov_step - o->diag.check_total > V_CREATE ?
++						VEIP_PARTIAL : VEIP_TIMEOUT;
++				}
+ 				o->diag.veip_result = 0U;
+ 				omci_prov_send(ctx, o, false);
+ 				continue;
+@@ -1252,7 +1444,7 @@
+ 				o->onu_id, o->prov_step, o->prov_total);
+ 			if (o->diag.guard) {
+ 				omci_bad_snapshot(ctx, o);
+-				pending |= o->prov_phase != OMCI_PROV_IDLE;
++				pending |= o->prov_phase != OMCI_PROV_IDLE || o->diag.recover_at_ms;
+ 				continue;
+ 			}
+ 			omci_init_unis_from_mib(ctx, o);
+@@ -1285,6 +1477,7 @@
+ 			o->onu_id, o->sn, o->prov_phase, o->prov_step);
+ 		/* The run ends here, so its probe will not come */
+ 		o->diag.failed = true;
++		o->diag.issue = "timeout";
+ 		if (o->diag.veip_profile == VEIP_PENDING)
+ 			o->diag.veip_profile = VEIP_SKIPPED;
+ 		o->diag.finished = true;
+@@ -1345,7 +1538,9 @@
+ 	(void)omci_olt_provision_onu(ctx, onu);
+ }
+ 
+-/* The sync counter is 0 only in a MIB that nobody has configured: the ONU lost
++/* Never let sync jitter reconstruct a degraded service or overwrite
++ * partial VEIP changes. Normal telemetry and optical monitoring continue.
++ * The sync counter is 0 only in a MIB that nobody has configured: the ONU lost
+  * its service model, for example because its OMCI stack restarted, while the
+  * PLOAM state stayed O5. Some ONUs (G1612 V1.0.6P2T7) never count, though: one
+  * that has not counted since it was provisioned is asked for its data GEM port.
+@@ -1529,7 +1724,7 @@
+ 		if (!o->present || !o->online || o->prov_phase >= OMCI_PROV_OLTG ||
+ 		    !fttr_onu_service_open(ctx, o) || o->omci_mgmt_vid == vid)
+ 			continue;
+-		if (o->prov_phase == OMCI_PROV_IDLE && o->state != ONU_STATE_OMCI_SYNCED)
++		if (o->prov_phase == OMCI_PROV_IDLE && !fttr_omci_settled(o))
+ 			continue;
+ 		/* Its MIB upload showed no IP host: nothing to add or take away */
+ 		if (!o->omci_has_iphost && (o->prov_phase == OMCI_PROV_IDLE ||
+@@ -1636,7 +1831,7 @@
+ 			st = settled;
+ 		else if (onu->prov_phase != OMCI_PROV_IDLE)
+ 			st = FTTR_MGMT_PROBING;
+-		else if (st == FTTR_MGMT_OFF && onu->state == ONU_STATE_OMCI_SYNCED)
++		else if (st == FTTR_MGMT_OFF && fttr_omci_settled(onu))
+ 			/* Built without the management VLAN */
+ 			st = onu->omci_has_iphost ? FTTR_MGMT_PROBING : FTTR_MGMT_NO_IPHOST;
+ 		else
+--- a/zte-fttrd/src/zte_fttrd.c
++++ b/zte-fttrd/src/zte_fttrd.c
+@@ -240,6 +240,7 @@
+ 	case ONU_STATE_O4_RANGING: return "O4_RANGING";
+ 	case ONU_STATE_O5_OPERATION: return "O5_OPERATION";
+ 	case ONU_STATE_OMCI_SYNCED: return "OMCI_SYNCED";
++	case ONU_STATE_OMCI_DEGRADED: return "OMCI_DEGRADED";
+ 	case ONU_STATE_ROGUE_ISOLATED: return "ROGUE_ISOLATED";
+ 	default: return "OFFLINE";
+ 	}
+@@ -610,6 +611,11 @@
+ 	};
+ 
+ 	blobmsg_add_string(b, "veip_profile", states[d->veip_profile]);
++	blobmsg_add_string(b, "issue", d->issue ? d->issue : "none");
++	blobmsg_add_string(b, "veip_stage", d->veip_stage ? d->veip_stage : "off");
++	blobmsg_add_string(b, "veip_readback", d->veip_readback ? d->veip_readback : "none");
++	blobmsg_add_u32(b, "recovery_count", d->recovery_count);
++	blobmsg_add_u8(b, "recovery_pending", d->recover_at_ms != 0);
+ 	blobmsg_add_u32(b, "veip_result", d->veip_result);
+ 	blobmsg_add_u8(b, "guard", d->guard);
+ 	blobmsg_add_u32(b, "mib_received", d->mib_received);
+@@ -721,6 +727,12 @@
+ 		blobmsg_add_u8(&b, "whitelisted", o->whitelisted);
+ 		blobmsg_add_string(&b, "state", onu_state_name(o->state));
+ 		fttr_status_omci(&b, o);
++		if (o->last_offline_mono > 0 && o->last_offline_mono <= mono_now) {
++			blobmsg_add_u32(&b, "last_offline_age_s", (uint32_t)(mono_now - o->last_offline_mono));
++			blobmsg_add_string(&b, "last_offline_reason",
++				o->last_offline_why == FTTR_OFFLINE_POWER ? "power_off" :
++				o->last_offline_why == FTTR_OFFLINE_SILENT ? "no_signal" : "silent");
++		}
+ 		blobmsg_add_string(&b, "offline_reason", o->online ? "" :
+ 				   o->offline_why == FTTR_OFFLINE_POWER ? "power_off" :
+ 				   o->offline_why == FTTR_OFFLINE_SILENT ? "no_signal" : "");
+--- a/zte-fttrd/src/zte_fttrd.h
++++ b/zte-fttrd/src/zte_fttrd.h
+@@ -415,6 +415,7 @@
+ 	ONU_STATE_O5_OPERATION,
+ 	ONU_STATE_OMCI_SYNCED,
+ 	ONU_STATE_ROGUE_ISOLATED,
++	ONU_STATE_OMCI_DEGRADED,
+ };
+ 
+ /* zte_fttr.global.loid_auth */
+@@ -501,7 +502,15 @@
+ };
+ 
+ /* One provisioning run. Keep admission, OMCI progress and port checks separate. */
++#define FTTR_OMCI_DIAG_V2 1
+ struct fttr_omci_diag {
++	const char *issue;	/* fixed diagnostic labels, never ONU-provided text */
++	const char *veip_stage, *veip_readback;
++	int64_t recover_at_ms;
++	uint8_t recovery_count;
++	bool port_rechecked, veip_ambiguous;
++	uint8_t table[48];	/* ME171 baseline Get Next fragments, one snapshot */
++
+ 	uint8_t veip_profile, veip_result;
+ 	bool veip_confirmed, has_ext_vlan;
+ 	bool active, guard, mib_retried, mib_stopped, finished, failed;
+@@ -635,6 +644,8 @@
+ 	int64_t los_mono;	/* the first of them */
+ 	int64_t gasp_mono;	/* dying gasp in this O5, 0 = none */
+ 	uint8_t offline_why;	/* enum fttr_offline_why */
++	uint8_t last_offline_why;
++	int64_t last_offline_mono;	/* most recent loss of contact in this process */
+ 	/* Read by the poll since the last onu_stats call */
+ 	uint64_t stats_burst_det;
+ 	uint64_t stats_burst_lost;
+@@ -657,6 +668,13 @@
+ 	uint32_t dba_idle[2];
+ 	uint32_t dba_dbru[2];	/* urx_dbru_info, last DBRu */
+ };
++
++/* A partially configured ONU may already be carrying user traffic. Keep
++ * admission and laser/LOS protection separate from the OMCI verdict. */
++static inline bool fttr_omci_settled(const struct fttr_onu *o)
++{
++	return o->state == ONU_STATE_OMCI_SYNCED || o->state == ONU_STATE_OMCI_DEGRADED;
++}
+ 
+ /*
+  * The slave answered a request after so many tries that got nothing. Only such
+--- a/zte-fttrd/src/zx201_olt.c
++++ b/zte-fttrd/src/zx201_olt.c
+@@ -2660,7 +2660,7 @@
+ }
+ 
+ /*
+- * Another slave carries traffic (service open, ONU_STATE_OMCI_SYNCED): the
++ * Another slave carries traffic (service open, settled OMCI): the
+  * laser has to stay on. Lets multi-slave bring-up relock when multiple
+  * slaves enter dirty O5 failing OMCI, while never cutting off a healthy slave.
+  */
+@@ -2669,7 +2669,7 @@
+ 	for (int i = 0; i < FTTR_MAX_ONUS; i++) {
+ 		const struct fttr_onu *n = &ctx->onus[i];
+ 
+-		if (n != o && fttr_onu_service_open(ctx, n) && n->state == ONU_STATE_OMCI_SYNCED)
++		if (n != o && fttr_onu_service_open(ctx, n) && fttr_omci_settled(n))
+ 			return true;
+ 	}
+ 	return false;
+@@ -2678,7 +2678,7 @@
+ /*
+  * No setting is clean. Losing the downstream makes the ONU lock again, most
+  * likely with a better phase. Allowed whenever no OTHER ONU is already healthy
+- * (ONU_STATE_OMCI_SYNCED).
++ * (including a partially accepted service).
+  * Uses non-blocking uloop timer (fttr_schedule_relight) instead of usleep().
+  */
+ static bool zx201_relock(struct fttr_ctx *ctx, struct fttr_onu *o,
+@@ -2690,11 +2690,11 @@
+ 	int online = zx201_online_count(ctx);
+ 
+ 	if (online <= 0 || zx201_other_onu_in_service(ctx, o) ||
+-	    (o->state == ONU_STATE_OMCI_SYNCED && online > 1) ||
++	    (fttr_omci_settled(o) && online > 1) ||
+ 	    ctx->relocks >= max_relocks || ctx->relight_pending)
+ 		return false;
+ 	/* In service, and alone only while another slave ranges again */
+-	if (o->state == ONU_STATE_OMCI_SYNCED && ctx->rereg_mono > 0 &&
++	if (fttr_omci_settled(o) && ctx->rereg_mono > 0 &&
+ 	    mono_now - ctx->rereg_mono < FTTR_REREG_HOLD_SEC)
+ 		return false;
+ 	if (check_backoff && !bringup && ctx->relock_mono > 0 &&
+@@ -3151,7 +3151,7 @@
+ 
+ 		if (!o->present || !o->online || o->blocked)
+ 			continue;
+-		if (o->state == ONU_STATE_OMCI_SYNCED)
++		if (fttr_omci_settled(o))
+ 			any_healthy = true;
+ 		else if (!relock_onu)
+ 			relock_onu = o;
+@@ -3499,6 +3499,8 @@
+ 	zx201_onu_offline(ctx, o);
+ 	if (dark)
+ 		o->offline_why = gasp ? FTTR_OFFLINE_POWER : FTTR_OFFLINE_SILENT;
++	o->last_offline_why = o->offline_why;
++	o->last_offline_mono = fttr_mono_sec();
+ }
+ 
+ /*
+@@ -3710,7 +3712,7 @@
+ 				o->los_armed = true;
+ 			continue;
+ 		}
+-		if (!o->los_armed || o->blocked || o->state != ONU_STATE_OMCI_SYNCED)
++		if (!o->los_armed || o->blocked || !fttr_omci_settled(o))
+ 			continue;
+ 		if (!o->los_scans)
+ 			o->los_mono = mono_now;
+--- a/zte-fttrd/tests/test_rereg.c
++++ b/zte-fttrd/tests/test_rereg.c
+@@ -44,6 +44,7 @@
+ 
+ static struct slave {
+ 	bool here;
++	bool empty_upload;	/* negative fixture, otherwise report one T-CONT and a UNI */
+ 	uint8_t st;		/* 3, 4, 5: O3, O4, O5 */
+ 	uint8_t id;
+ 	uint8_t sn[8];
+@@ -337,8 +338,14 @@
+ 		if (is_bad(&sl[i]) && rnd % 8U)
+ 			break;
+ 		assert(rxn < 64U);
++		uint16_t page = get16(f.content);
+ 		memset(f.content, 0, sizeof(f.content));
+-		if ((f.msg_type & 0x1fU) == 9U && ntohs(f.me_class_be) == 65530U) {
++		if (f.msg_type == OMCI_ACT_MIB_UPLOAD) {
++			put16(f.content, sl[i].empty_upload ? 0U : 2U);
++		} else if (f.msg_type == OMCI_ACT_MIB_UPLOAD_NEXT) {
++			put16(f.content, page ? 11U : 262U);
++			put16(f.content + 2, page ? 0x101U : 0x8001U);
++		} else if ((f.msg_type & 0x1fU) == 9U && ntohs(f.me_class_be) == 65530U) {
+ 			f.content[1] = 0x40U;
+ 			memcpy(&f.content[3], FTTR_CT_FTTR_LOID, sizeof(FTTR_CT_FTTR_LOID));
+ 		} else {

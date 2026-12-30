@@ -1,0 +1,65 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Temporary, aggregate counters only. No payloads, identities or lease records.
+set -eu
+export LC_ALL=C
+table=zte_fttr_dhcp_meter
+lock=/var/lock/fttr-dhcp-meter.lock
+
+case "$#/$1" in
+	1/status|1/start|1/stop) ;;
+	*) exit 2 ;;
+esac
+mkdir -p /var/lock
+mkdir "$lock" 2>/dev/null || exit 1
+trap 'rmdir "$lock"' EXIT
+trap 'exit 1' HUP INT TERM
+
+inspect() {
+	handle=
+	list=$(nft list tables bridge) || return 1
+	printf '%s\n' "$list" | grep -Fxq "table bridge $table" || return 0
+	view=$(nft -a -n list table bridge "$table") || return 1
+	handle=$(printf '%s\n' "$view" | awk '
+		NR == 1 && $0 ~ /^table bridge zte_fttr_dhcp_meter [{] # handle [0-9]+$/ { h=$7 }
+		NR == 2 && $0 ~ /^[[:space:]]+comment "zte-fttr-dhcp-meter:v1"$/ { print h }
+	')
+	case "$handle" in ''|*[!0-9]*) return 1 ;; esac
+}
+install_meter() {
+	nft -f - <<'NFT'
+create table bridge zte_fttr_dhcp_meter { comment "zte-fttr-dhcp-meter:v1"; }
+add chain bridge zte_fttr_dhcp_meter from_fttr { type filter hook prerouting priority -315; policy accept; }
+add chain bridge zte_fttr_dhcp_meter to_fttr { type filter hook postrouting priority 310; policy accept; }
+add rule bridge zte_fttr_dhcp_meter from_fttr iifname "fttr0" meta ibrname "br-lan" ether type ip ip protocol udp udp sport 68 udp dport 67 @th,64,8 1 @th,1952,32 0x63825363 counter comment "fttr-requests"
+add rule bridge zte_fttr_dhcp_meter from_fttr iifname "fttr0" meta ibrname "br-lan" ether type ip ip protocol udp udp sport 67 udp dport 68 @th,64,8 2 @th,1952,32 0x63825363 counter comment "fttr-inbound"
+add rule bridge zte_fttr_dhcp_meter to_fttr oifname "fttr0" meta obrname "br-lan" ether type ip ip protocol udp udp sport 67 udp dport 68 @th,64,8 2 @th,1952,32 0x63825363 counter comment "fttr-outbound"
+NFT
+}
+inspect || exit 1
+case "$1" in
+	start)
+		[ -d /sys/class/net/br-lan/brif/fttr0 ] || exit 1
+		if [ -z "$handle" ]; then install_meter || exit 1; fi
+		;;
+	stop)
+		if [ -n "$handle" ]; then nft delete table bridge handle "$handle" || exit 1; fi
+		;;
+	status)
+		if [ -z "$handle" ]; then echo off; exit 0; fi
+		printf '%s\n' "$view" | awk '
+			/comment "fttr-(requests|inbound|outbound)"/ {
+				for (i=1; i<NF; i++) {
+					if ($i=="packets" && $(i+1)~/^[0-9]+$/) {
+						if ($0~/comment "fttr-requests"/) req=$(i+1)
+						if ($0~/comment "fttr-inbound"/) rx=$(i+1)
+						if ($0~/comment "fttr-outbound"/) tx=$(i+1)
+					}
+				}
+			}
+			END {
+				if (length(req) && length(rx) && length(tx)) print req, rx, tx
+				else exit 1
+			}'
+		;;
+esac

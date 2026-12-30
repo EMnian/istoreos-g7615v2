@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Install all local 3004 packages on a fresh 3003 plan-B optics tree."""
+"""Install the 3005 packages on a fresh 3003 plan-B optics tree."""
 from pathlib import Path
 import hashlib
 import shutil
@@ -36,6 +36,16 @@ def install(dest, archive):
         apply(stage, 'settings/settings.patch', 'settings/upstream.sha256')
         apply(stage, 'ethernet.patch', 'ethernet.sha256')
         apply(stage, 'mobile.patch', 'mobile.sha256')
+        for script in ['prepare-omci-fix.py', 'service-ui/prepare.py']:
+            subprocess.run([sys.executable, '-B', str(HERE/script), str(stage)], check=True)
+        apply(stage, 'service-ui/basic.patch', 'service-ui/basic.sha256')
+        for name, old in [('zte-fttrd', 36), ('luci-app-zte-fttr', 13)]:
+            path = stage/name/'Makefile'
+            src = path.read_text()
+            key = f'PKG_RELEASE:={old}\n'
+            if src.count(key) != 1:
+                raise ValueError('Unexpected package baseline: ' + name)
+            path.write_text(src.replace(key, f'PKG_RELEASE:={old + 1}\n'))
         for subdir, args in [('mesh',[archive]),('dhcp',[])]:
             subprocess.run([sys.executable,'-B',str(HERE/subdir/'prepare.py'),str(stage),*args], check=True)
         for name in orig:
@@ -48,7 +58,7 @@ def install(dest, archive):
                         shutil.copyfile(f,out)
         for name in new:
             (stage/name).rename(dest/name)
-        print('3004 lab installed. VEIP, DHCP guard and Mesh disabled by default.')
+        print('3005 installed. VEIP, DHCP guard and Mesh disabled by default.')
 
 
 if __name__ == '__main__':

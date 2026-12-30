@@ -24,6 +24,8 @@ def verify(archive, ucode):
         c = (daemon / 'src/zte_mesh_1905.c').read_text()
         t = (daemon / 'src/zte_mesh_transport.c').read_text()
         mock = (HERE / 'test-gate.c').read_text()
+        mock = mock.replace('/* PICK */', c[c.index('static bool fttr_complete_bss('):c.index('static void handle_controller_wsc_m1(')])
+        mock = mock.replace('/* TX */', t[t.index('static bool fttr_tx_allowed('):t.index('static int l2_eth_tx_cb(')])
         opening = c[c.index('/* The standard controller borrows'):]
         selection = c[c.index('/* G7615V2: discovery never'):]
         clearing = t[t.index('static void close_profile(void)'):]

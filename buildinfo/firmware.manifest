@@ -204,8 +204,8 @@ luci-app-openclash - 0.48.002
 luci-app-package-manager - 26.356.49588~826749d
 luci-app-quickstart - 0.18.0-r1
 luci-app-store - 0.2.1-r1
-luci-app-zte-fttr - 1.0.0-r13
-luci-app-zte-mesh - 3.0.0-r5
+luci-app-zte-fttr - 1.0.0-r14
+luci-app-zte-mesh - 3.0.0-r6
 luci-app-zte-pon - 3.0.0-r44
 luci-base - 26.356.49588~826749d
 luci-compat - 26.356.49588~826749d
@@ -340,9 +340,9 @@ xz-utils - 5.8.5-r1
 zlib - 1.3.2-r2
 zte-client-limits - 3.0-r13
 zte-core - 3.0-r13
-zte-fttr-dhcp-guard - 1.0.0-r1
-zte-fttrd - 1.0.0-r36
-zte-meshd - 3.0.0-r9
+zte-fttr-dhcp-guard - 1.0.0-r2
+zte-fttrd - 1.0.0-r37
+zte-meshd - 3.0.0-r10
 zte-pon-tools - 3.0-r32
 zte-wan-ports - 3.0-r13
 zte-wlan-caldata - 1.0.0-r6

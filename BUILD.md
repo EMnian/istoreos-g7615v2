@@ -1,6 +1,6 @@
 # G7615V2 构建与来源
 
-本次构建号为 `2026123004`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
+本次构建号为 `2026123005`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
 
 ## 锁定的源代码
 
@@ -16,24 +16,25 @@
 | QuickStart | [v0.18.0 对应源码](https://github.com/istoreos/quickstart/tree/96006d9c3930715ebae56ac8fdb0c1fc97370a6b) |
 | 网页终端 | [ttyd 1.7.7](https://github.com/tsl0922/ttyd/tree/1.7.7) 和[本项目修改](addons/ttyd/) |
 
-## 2026123004 的 FTTR 改动
+## 2026123005 的 FTTR 改动
 
-[FTTR 构建入口](variants/fttr-g1612/install.sh)在基础光口界面处理和系统配置完成后执行。补丁以 ZWRT 的 zte-fttrd r36 和原版界面 r13 为基线，保留原包版本号。本版以构建号和签名清单区分。新增 zte-meshd、luci-app-zte-mesh、zte-fttr-dhcp-guard、kmod-nft-bridge，镜像包含 348 个包。
+[安装脚本](variants/fttr-g1612/install.sh)在光口界面准备和系统配置之后运行。它调用[组装脚本](variants/fttr-g1612/prepare-all.py)，核对输入文件后应用补丁。348 个已安装包中，zte-fttrd 升至 r37、luci-app-zte-fttr 升至 r14、zte-meshd 升至 r10、luci-app-zte-mesh 升至 r6、zte-fttr-dhcp-guard 升至 r2。另为 wpad-basic-mbedtls 启用 WNM。构建时使用 umask 022，保证 uHTTPd 可以提供样式表和图标。
 
-- [OMCI 下发与读回](variants/fttr-g1612/omci.patch)记录清单和拒绝结果。单台模式按完整 SN 匹配，上传中断时额外获取一次快照，仍不完整则停止本轮配置。ME47 查询核对桥实例、端口号、终端类型和指针。[设置权限](variants/fttr-g1612/settings/settings.patch)限制可写目标。
-- [可选 ME171](variants/fttr-g1612/veip.patch)检查型号、完整清单、VEIP 和所有业务桥口的回读，排除已知社区从机、已存在的扩展 VLAN 和不明确的响应。满足条件后给桥口 0xa101 创建 0xf001，设置 TPID 0x8100 并下发三种透明规则。执行中途失败可能留下部分配置。关闭选项只影响后续配置。
-- [无线控制器](variants/fttr-g1612/mesh/prepare.py)从锁定的 OpenONU r22 归档选取必要源文件和配方，再应用[控制器修改](variants/fttr-g1612/mesh/controller.patch)。配对需显式选定节点和 LAN AP，窗口 60 秒。地址匹配不能独立认证身份。保留 wpad-basic，漫游取决于兼容节点的上报和终端选择。未实现厂商私有同步和自动漫游控制。
-- [DHCP 防护](variants/fttr-g1612/dhcp/package/files/fttr-dhcp-guard)独立使用 nft bridge，默认关闭。仅在确定所有下游均不应提供 DHCPv4 时启用。使用 `fttr-dhcp-guard status` 检查，`fttr-dhcp-guard on --confirm-fttr0-br-lan` 启用，`fttr-dhcp-guard off` 关闭。不会过滤同一从光猫内部或绕过软件桥的流量。
+- [业务下发检查](variants/fttr-g1612/omci-fix.patch)区分光口注册和配置完成。清单不全或关键桥接配置被拒时标出异常，保留现有转发机会。仅在指定 G1612 上启用额外检查后，才会在清单失败时立即重读一次，仍不完整且满足条件时再等 15 秒重读最后一次。最终失败会暂停本轮配置。
+- [从猫设置](variants/fttr-g1612/settings/settings.patch)按权限与完整序列号限制目标。可选 ME47 回读核对桥口。启用 [VEIP 透明 VLAN](variants/fttr-g1612/veip.patch)时增加 ME171 的关联、标签类型与三条规则的回读。中途失败可能留下部分配置，未确认时不会自动反复写入。IPTV VLAN 仅作本地记录。
+- [组网界面](variants/fttr-g1612/service-ui/basic.patch)默认保留 FTTR 开关和保存按钮，复杂参数按需展开。[业务状态](variants/fttr-g1612/service-ui/service.patch)核对实际桥接、上次掉线原因和历史租约。
+- [无线控制器](variants/fttr-g1612/mesh/controller.patch)支持两个频段分别选择 LAN 配置，纯 WPA3 不自动回落。仅在管理员确认后的 60 秒内允许指定兼容节点申请所选网络的名称与密码。地址本身无法证明节点身份。从猫报告只能核对名称。手动引导依赖 AP 状态、无线能力和终端选择。主机发起引导还需 AP 开启 BSS Transition，见 [WNM 构建改动](variants/fttr-g1612/enable-wnm.sh)。
+- [地址诊断](variants/fttr-g1612/dhcp/package/files/dhcp.js)提供临时计数，统计主机软件桥可见的 DHCPv4 申请和两个方向的应答。可选[应答过滤](variants/fttr-g1612/dhcp/package/files/fttr-dhcp-guard)对全部从猫生效，仅在确认下游均不应提供 DHCPv4 时启用。统计和过滤均默认关闭。
 
-本版重编的 ARM64 Image 与 2026123003 相比仅两个 GNU 构建标识和三个内置 CPIO 时间戳有差异，共 52 字节。设备树完全相同。保留 XPCS 平台驱动和 427 份内核补丁。以下旧版章节中的摘要及实机记录仅适用于各自版本。
+ARM64 Image 和设备树与 2026123004 逐字节相同，保留 XPCS 驱动和 427 份内核补丁。以下旧版章节中的摘要及实机记录仅适用于各自版本。
 
 | 内容 | SHA-256 |
 | --- | --- |
-| sysupgrade | `8cafd46cec4fe28557ee3bcffcf24eaa7a0fa2bd27ec73f54f895f82f6c88d7d` |
+| sysupgrade | `4b3d92308c927163303bf0f7ddf67e346b06fc3b1e0c28ec8474a1d3d6a6d6f4` |
 | 解压后的 ARM64 Image | `cca83b5d1dd97f669035514992beb1516c8f6ec0e3238d7bdc7c7d5547b4f75d` |
 | DTB | `021276ff250ac52d0aaa1833de84055ee0265ebf11a78eef6877779eed9bfb45` |
 
-已在隔离环境对 2026122902、2026122903、2026122904、2026123001、2026123002、2026123003 的客户端逐一测试签名清单、下载、原生升级预检和定时流程。测试拦截了最终提交，使用模拟 MTD 和 UBI。已撤回的 2026122903 仅用于兼容性测试。未对本版执行设备刷写。
+在 2026123004 和 2026123005 的隔离环境各通过 31 项原生升级预检。另测电口 WAN、室内 FTTR、入户 PON 关闭的配置回放，使用模拟数据验证浏览器交互。未刷写设备。可在保留权限的解包根目录运行[静态资源检查](variants/fttr-g1612/service-ui/verify-assets.py)，在支持 bubblewrap 的 ARM64 Linux 上用[回环测试](variants/fttr-g1612/service-ui/test-arm64-web.sh)验证 9 个网页资源和 3 个只读接口。
 
 ## 2026123003 的客户端改动
 
@@ -105,7 +106,7 @@ Linux 7.4 将 [XPCS 平台驱动拆分](https://github.com/torvalds/linux/commit
 
 沿用 [ZWRT 的 XPCS 补丁](https://github.com/fxfall/ZWRT/commit/357a899b0bf523a15bd54599cfa7c78432c957d7)，10GBASE-R 支持列表新增 10GBASE-CR 和 10GBASE-T。该提交还调整 ZX279132 的 XMAC1 逻辑。G7615V2 使用 ZX279133，未移植 G100 的板级配置，也未改变 2.5G 电口的速率。
 
-本版采用 [ZWRT #663](https://github.com/fxfall/ZWRT/pull/663) 引入的 `zte-fttrd 1.0.0-r36`。接收模式为 `auto` 时，根据[板型](https://github.com/fxfall/ZWRT/blob/357a899b0bf523a15bd54599cfa7c78432c957d7/package/zte/zte-fttrd/src/zte_fttrd.c#L292-L296)和[接收器类型与芯片 ID](https://github.com/fxfall/ZWRT/blob/357a899b0bf523a15bd54599cfa7c78432c957d7/package/zte/zte-fttrd/src/zx201_olt.c#L380-L400)选择参数。设备树首项为 `zte,g7615v2`、原生 1.244G 且 mini-OLT 芯片 ID 为 `0xffffffff` 时，新设置名为 `g7615v2`。手动选择 `stock` 会使用另一套参数。FTTR 默认仍关闭。升级时保留已有设置。
+本版采用 [ZWRT #663](https://github.com/fxfall/ZWRT/pull/663) 引入的接收参数，`zte-fttrd` 更新至 1.0.0-r37。接收模式为 `auto` 时，根据[板型](https://github.com/fxfall/ZWRT/blob/357a899b0bf523a15bd54599cfa7c78432c957d7/package/zte/zte-fttrd/src/zte_fttrd.c#L292-L296)和[接收器类型与芯片 ID](https://github.com/fxfall/ZWRT/blob/357a899b0bf523a15bd54599cfa7c78432c957d7/package/zte/zte-fttrd/src/zx201_olt.c#L380-L400)选择参数。设备树首项为 `zte,g7615v2`、原生 1.244G 且 mini-OLT 芯片 ID 为 `0xffffffff` 时，新设置名为 `g7615v2`。手动选择 `stock` 会使用另一套参数。FTTR 默认仍关闭。升级时保留已有设置。
 
 保留 G7615V2 单板配置、PON 工具、FTTR 接收策略和原有 NAND 布局。G1612 光回传需在实机上验证。
 
@@ -158,6 +159,7 @@ git -C work/zwrt checkout --detach "$ZWRT_COMMIT"
 bash scripts/prepare-tree.sh work/istoreos work/zwrt work/tree-sysupgrade sysupgrade
 G7615_OPENCLASH=1 bash scripts/configure-tree.sh work/tree-sysupgrade
 (cd work/tree-sysupgrade && bash ../../variants/fttr-g1612/install.sh)
+(cd work/tree-sysupgrade/package/zte && sha256sum -c ../../../../buildinfo/fttr-packages.sha256)
 bash scripts/build.sh work/tree-sysupgrade 2
 (cd work/tree-sysupgrade && sha256sum -c ../../buildinfo/linux-patches.sha256)
 python3 -B variants/plan-b-7.4/verify-radio.py work/tree-sysupgrade
