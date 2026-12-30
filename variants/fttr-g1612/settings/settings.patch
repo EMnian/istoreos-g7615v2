@@ -1,0 +1,255 @@
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
+@@ -3,6 +3,7 @@
+ 'require dom';
+ 'require poll';
+ 'require ui';
++'require rpc';
+ 'require zte-fttr.api as api';
+ 'require zte-fttr.panel as panel';
+ 
+@@ -58,7 +59,69 @@
+ 		if (!d.finished && d.check_ok + d.check_mismatch + d.check_unknown < d.check_total) check += ' · 待完成';
+ 	}
+ 	rows.push(row('桥口回读（ME 47）', check));
++	var state = {
++		off: '未启用', pending: '等待处理', skipped: '条件不符，已跳过', applied: '已下发',
++		rejected: '从光猫拒绝', exists: 'ME 171 已存在，未覆盖', timeout: '响应超时，结果未知', partial: '仅部分下发'
++	}[d.veip_profile];
++	if (state) {
++		if (d.veip_result > 0 && d.veip_result !== 7) state += ' · 返回码 ' + d.veip_result;
++		rows.push(row('本轮 VEIP 透明 VLAN', state));
++	}
+ 	return E('div', { 'class': 'zfttr-form' }, rows);
++}
++
++function omciSettings(view, onu, container) {
++	var s = onu.omci_settings;
++	if (!s) return '';
++	var names = { off: '关闭', guard: '清单重试与桥口回读', veip: '重试、回读及 VEIP 透明 VLAN' };
++	var title = E('strong', {}, 'G1612 实验选项（下轮配置）');
++	var risk = '重试后清单仍不完整会暂停配置。VEIP 透明 VLAN 可能导致该房间断网。';
++	var hint = E('small', {}, [ risk + '保存不会重启或重新注册从光猫。' ]);
++	var form = { 'class': 'zfttr-form' };
++	if (s.occupied)
++		return E('div', form, [ title, E('span', {}, '已有其他实验目标，请先在原设备详情中关闭。') ]);
++	if (!view.g1612Writable)
++		return E('div', form, [ title, E('span', {}, [ names[s.mode] + '（只读）' ]) ]);
++
++	var select = E('select', { 'class': 'zfttr-select', 'aria-label': '下轮 OMCI 实验模式' },
++		Object.keys(names).filter(function(mode) {
++			return s.eligible || mode === 'off' || mode === s.mode;
++		}).map(function(mode) {
++			return E('option', { 'value': mode, 'selected': mode === s.mode ? 'selected' : null }, [ names[mode] ]);
++		}));
++	var feedback = E('span', { 'role': 'status' });
++	var save = E('button', {
++		'type': 'button', 'class': 'btn zfttr-btn', 'disabled': 'disabled',
++		'click': function() {
++			var mode = select.value;
++			if (view.busy || !view.g1612Writable || mode === s.mode) return;
++			if (!window.confirm('仅保存 ' + onu.sn + ' 的实验模式“' + names[mode] + '”，下轮业务配置生效。\n' + risk)) return;
++			feedback.textContent = '正在保存…';
++			select.disabled = save.disabled = view.busy = true;
++			return rpc.declare({
++				object: 'luci.zte_fttr', method: 'set_omci_g1612', params: [ 'payload' ], expect: { '': {} }
++			})({ sn: onu.sn, mode: mode, previous: s.mode, confirmed: true }).then(function(res) {
++				if (!res || !res.ok) {
++					feedback.textContent = res && res.error || '无法保存，请核对管理权限并刷新。';
++					return;
++				}
++				s.mode = mode;
++				feedback.textContent = res.reloaded ? '已保存，下轮业务配置生效。' :
++					'已保存，未确认 FTTR 重载成功。请检查服务状态，设置可能尚未生效。';
++			}).catch(function() {
++				feedback.textContent = '未确认保存结果，请刷新后核对。';
++			}).finally(function() {
++				select.disabled = view.busy = false;
++				save.disabled = select.value === s.mode;
++				view.refresh(container);
++			});
++		}
++	}, '仅保存实验选项');
++	select.addEventListener('change', function() {
++		save.disabled = select.value === s.mode;
++		feedback.textContent = '';
++	});
++	return E('div', form, [ title, hint, select, E('div', { 'class': 'zfttr-actions' }, [ save, feedback ]) ]);
+ }
+ 
+ return view.extend({
+@@ -68,7 +131,14 @@
+ 
+ 	load: function() {
+ 		api.ensureCss();
+-		return api.getDashboard().catch(function() { return {}; });
++		var self = this;
++		var access = L.hasViewPermission() === true ? rpc.declare({
++			object: 'session', method: 'access', params: [ 'scope', 'object', 'function' ], expect: { access: false }
++		})('ubus', 'luci.zte_fttr', 'set_omci_g1612').catch(function() { return false; }) : false;
++		return Promise.all([ api.getDashboard().catch(function() { return {}; }), access ]).then(function(results) {
++			self.g1612Writable = results[1] === true;
++			return results[0];
++		});
+ 	},
+ 
+ 	openOnuModal: function(onu, container) {
+@@ -107,6 +177,7 @@
+ 					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '终端型号 / GEM'), E('span', {}, [ (onu.model || '-') + ' (GEM: ' + (onu.data_gem || '-') + ')' ]) ]),
+ 					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '双端光功率'), E('span', {}, [ '从光猫收光: ' + api.fmtDbm(onu.online ? onu.onu_rx_dbm : null) + ' / 主光猫突发收光: ' + api.fmtDbm(onu.online ? onu.olt_rx_dbm : null), api.opticalFixMark(onu) ]) ]),
+ 					omciDetails(onu),
++					omciSettings(self, onu, container),
+ 					(onu.online && !onu.blocked && webUrl) ? E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '管理页面'),
+ 						E('a', { 'href': webUrl, 'target': '_blank', 'rel': 'noopener noreferrer', 'style': 'font-family:var(--zfttr-mono);' }, [ webUrl ]) ]) : '',
+ 					E('div', { 'class': 'zfttr-row' }, [ E('label', { 'for': 'op-alias' }, '房间名称'), aliasInput ]),
+--- a/luci-app-zte-fttr/root/usr/share/rpcd/acl.d/luci-app-zte-fttr.json
++++ b/luci-app-zte-fttr/root/usr/share/rpcd/acl.d/luci-app-zte-fttr.json
+@@ -31,5 +31,13 @@
+ 				]
+ 			}
+ 		}
++	},
++	"luci-app-zte-fttr-g1612-admin": {
++		"description": "Administer the experimental OMCI profile for one G1612",
++		"write": {
++			"ubus": {
++				"luci.zte_fttr": [ "set_omci_g1612" ]
++			}
++		}
+ 	}
+ }
+--- a/luci-app-zte-fttr/root/usr/share/rpcd/ucode/luci.zte_fttr
++++ b/luci-app-zte-fttr/root/usr/share/rpcd/ucode/luci.zte_fttr
+@@ -618,6 +618,26 @@
+ 	};
+ }
+ 
++const VEIP_STATES = [ 'off', 'pending', 'skipped', 'applied', 'rejected', 'exists', 'timeout', 'partial' ];
++const G1612_MODES = [ 'off', 'guard', 'veip' ];
++
++function g7615v2_board() {
++	return split(readfile('/proc/device-tree/compatible') || '', chr(0))[0] == 'zte,g7615v2';
++}
++
++/* Check zte.fttr directly. A display name from a mesh peer is not an equipment ID. */
++function g1612_candidate(o) {
++	return o.online && !o.blocked && !o.zwrt && valid_sn(o.sn) &&
++		match(o.model || '', /(^|[^A-Za-z0-9])G1612([^A-Za-z0-9]|$)/) != null &&
++		(o.omci_diag?.veip_profile in VEIP_STATES);
++}
++
++function g1612_mode(g, sn) {
++	if (g.omci_g1612_sn !== sn)
++		return 'off';
++	return g.omci_g1612_veip == '1' ? 'veip' : 'guard';
++}
++
+ /* Only expose the current run's flags and counters, never the raw ubus table. */
+ function omci_diagnostics(d) {
+ 	const out = {};
+@@ -629,6 +649,11 @@
+ 		'check_total', 'check_ok', 'check_mismatch', 'check_unknown', 'check_inst'
+ 	])
+ 		out[k] = (type(d[k]) == 'int' && d[k] >= 0) ? d[k] : 0;
++	if (d.veip_profile in VEIP_STATES) {
++		out.veip_profile = d.veip_profile;
++		if (type(d.veip_result) == 'int' && d.veip_result >= 0 && d.veip_result <= 255)
++			out.veip_result = d.veip_result;
++	}
+ 	return out;
+ }
+ 
+@@ -678,6 +703,11 @@
+ 			});
+ 
+ 			const daemon = cfg.enabled ? bus_call('zte.fttr', 'status') : null;
++			const target = g.omci_g1612_sn || '';
++			const v2 = g7615v2_board();
++			/* Keep the selected SN reachable for turning the experiment off after a disconnect. */
++			if (type(target) == 'string' && valid_sn(target) && !saved_onus[target])
++				saved_onus[target] = { alias: target, whitelisted: false, experiment_only: true };
+ 			const onus = [];
+ 			const seen = {};
+ 
+@@ -717,6 +747,9 @@
+ 					};
+ 					if (item.online && type(o.omci_diag) == 'object' && o.omci_diag.finished != null)
+ 						item.omci_diag = omci_diagnostics(o.omci_diag);
++					const eligible = v2 && g1612_candidate(o);
++					if (eligible || (target && target === sn))
++						item.omci_settings = { mode: g1612_mode(g, sn), eligible: !!eligible, occupied: !!target && target !== sn };
+ 					push(onus, item);
+ 				}
+ 			}
+@@ -727,7 +760,7 @@
+ 						onu_id: -1,
+ 						sn: sn,
+ 						alias: sv.alias,
+-						model: '已登记（当前离线）',
++						model: sv.experiment_only ? '实验目标（当前离线）' : '已登记（当前离线）',
+ 						online: false,
+ 						blocked: false,
+ 						whitelisted: sv.whitelisted,
+@@ -760,8 +793,11 @@
+ 			for (let s in slaves_of(uci, mgmt, daemon?.onus).slaves)
+ 				if (s.sn && s.web)
+ 					web_by_sn[s.sn] = s.web;
+-			for (let o in onus)
++			for (let o in onus) {
+ 				o.web = web_by_sn[o.sn] ?? { ip: '', path: '/', source: '' };
++				if (!o.online && target && target === o.sn)
++					o.omci_settings = { mode: g1612_mode(g, o.sn), eligible: false, occupied: false };
++			}
+ 
+ 			return {
+ 				supported: hw_supported,
+@@ -899,6 +935,49 @@
+ 		}
+ 	},
+ 
++	/* Dedicated write ACL. Never call rpcd's own session object synchronously. */
++	set_omci_g1612: {
++		args: { payload: {} },
++		call: function(req) {
++			const p = req.args?.payload || {};
++			const sn = p.sn;
++			if (type(sn) != 'string' || !valid_sn(sn) || sn !== uc(sn) ||
++			    !(p.mode in G1612_MODES) || !(p.previous in G1612_MODES) || p.confirmed !== true)
++				return { ok: false, error: '请核对设备和实验模式并确认风险' };
++
++			const uci = cursor();
++			if (!uci.load('zte_fttr') || uci.get('zte_fttr', 'global') !== 'fttr')
++				return { ok: false, error: '无法读取 FTTR 全局配置' };
++			const changes = uci.changes('zte_fttr');
++			if (!changes || length(changes.zte_fttr || []))
++				return { ok: false, error: '请先处理尚未提交的 FTTR 更改' };
++			const g = uci.get_all('zte_fttr', 'global');
++			if (!g || (g.omci_g1612_sn && g.omci_g1612_sn !== sn))
++				return { ok: false, error: '已有其他实验目标，请先在原设备详情中关闭' };
++			if (p.previous !== g1612_mode(g, sn) || p.previous === p.mode)
++				return { ok: false, error: '实验设置已变化或未修改，请刷新后重试' };
++
++			if (p.mode !== 'off') {
++				const status = g.enabled == '1' && g7615v2_board() ? bus_call('zte.fttr', 'status') : null;
++				let eligible = false;
++				if (type(status?.onus) == 'array')
++					for (let o in status.onus)
++						if (o.sn === sn && g1612_candidate(o))
++							eligible = true;
++				if (!eligible)
++					return { ok: false, error: '请确认当前 G7615V2 已识别这台在线原厂 G1612' };
++			}
++
++			const updated = p.mode === 'off' ? uci.delete('zte_fttr', 'global', 'omci_g1612_sn') :
++				uci.set('zte_fttr', 'global', 'omci_g1612_sn', sn);
++			if (!updated || !uci.set('zte_fttr', 'global', 'omci_g1612_veip', p.mode === 'veip' ? '1' : '0') ||
++			    !uci.commit('zte_fttr'))
++				return { ok: false, error: '实验设置保存失败，请刷新后核对' };
++			const reply = bus_call('zte.fttr', 'reload');
++			return { ok: true, reloaded: !!reply?.ok };
++		}
++	},
++
+ 	save_onu: {
+ 		args: { payload: {} },
+ 		call: function(req) {

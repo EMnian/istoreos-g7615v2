@@ -1,0 +1,238 @@
+diff --git a/zte-meshd/src/zte_mesh_1905.c b/zte-meshd/src/zte_mesh_1905.c
+index 6931996..e55ce26 100644
+--- a/zte-meshd/src/zte_mesh_1905.c
++++ b/zte-meshd/src/zte_mesh_1905.c
+@@ -2073,6 +2073,15 @@ static void handle_controller_wsc_m1(struct i1905_ctx *ctx, int rx_ifindex,
+ 	uint8_t cur_band = (m1.rf_bands == 2) ? 1U : ((m1.rf_bands == 4) ? 2U : 0U);
+ 	struct i1905_peer *peer = find_or_alloc_peer(ctx, peer_al, src_mac,
+ 						     rx_ifindex, rx_ifname, now_mono);
++	/* G7615V2: discovery never authorizes provisioning or implicit renewal.
++	 * This is an extra restriction on the standard registrar, including
++	 * enrolled peers. Keep the original WPS gate below it. */
++	if (!peer || !ctx->is_controller || !ctx->wps_gate_1905 ||
++	    ctx->proto_mode != PROTO_MODE_EASYMESH_STD ||
++	    now_mono >= ctx->pair_until_mono || ctx->bss_count != 1 ||
++	    !ctx->bss[0].enabled || !ctx->bss[0].key[0] ||
++	    memcmp(peer_al, ctx->fttr_target, 6) != 0)
++		return;
+ 	if (peer) {
+ 		/*
+ 		 * Keep native ZWRT<->ZWRT pairing on ZML2 in zwrt_hybrid mode so WSC M2
+@@ -3184,6 +3193,16 @@ static void handle_controller_wsc_tlv(struct i1905_ctx *ctx, int rx_ifindex,
+ {
+ 	uint8_t mtype = wsc_peek_msg_type(wsc, wsc_len);
+ 
++	/* The standard controller borrows the profile only for a selected
++	 * target, never for background renewals or vendor scheduling. Require
++	 * direct attachment: the Ethernet source must match the selected AL. */
++	if (!ctx->is_controller || !ctx->wps_gate_1905 ||
++	    ctx->proto_mode != PROTO_MODE_EASYMESH_STD ||
++	    now_mono >= ctx->pair_until_mono || !ctx->fttr_profile.enabled ||
++	    memcmp(src_mac, ctx->fttr_target, 6) != 0)
++		return;
++	ctx->bss[0] = ctx->fttr_profile;
++	ctx->bss_count = 1;
+ 	switch (mtype) {
+ 	case WSC_MSG_M1:
+ 		handle_controller_wsc_m1(ctx, rx_ifindex, rx_ifname, src_mac,
+@@ -3211,6 +3230,8 @@ static void handle_controller_wsc_tlv(struct i1905_ctx *ctx, int rx_ifindex,
+ 	default:
+ 		break;
+ 	}
++	ctx->bss_count = 0;
++	zm_memzero_explicit(ctx->bss, sizeof(ctx->bss));
+ }
+ 
+ /* Slave / Enrollee WSC M1 builder & M2 decryptor (D-035, R2-005..R2-011) */
+diff --git a/zte-meshd/src/zte_mesh_1905.h b/zte-meshd/src/zte_mesh_1905.h
+index f0809c6..d14b147 100644
+--- a/zte-meshd/src/zte_mesh_1905.h
++++ b/zte-meshd/src/zte_mesh_1905.h
+@@ -452,6 +452,8 @@ struct i1905_ctx {
+ 	int default_ifindex;
+ 	int wan_ifindex;
+ 	int64_t pair_until_mono;
++	uint8_t fttr_target[6];
++	struct i1905_bss_cfg fttr_profile;
+ 	int64_t diag_until_mono;
+ 	int64_t last_disc_mono;
+ 	int64_t last_tick_mono;
+diff --git a/zte-meshd/src/zte_mesh_transport.c b/zte-meshd/src/zte_mesh_transport.c
+index 6503dde..569fdb1 100644
+--- a/zte-meshd/src/zte_mesh_transport.c
++++ b/zte-meshd/src/zte_mesh_transport.c
+@@ -993,12 +993,23 @@ static void nl_rx_cb(struct uloop_fd *u, unsigned int events)
+ 		uloop_timeout_set(&g_nl_debounce_timer, 400);
+ }
+ 
++static void close_profile(void)
++{
++	g_pair_until_mono = g_i1905.pair_until_mono = 0;
++	g_i1905.bss_count = 0;
++	memset(g_i1905.fttr_target, 0, sizeof(g_i1905.fttr_target));
++	memset(&g_i1905.fttr_profile, 0, sizeof(g_i1905.fttr_profile));
++	memset(g_i1905.bss, 0, sizeof(g_i1905.bss));
++}
++
+ static void l2_periodic_cb(struct uloop_timeout *t)
+ {
+ 	int64_t now = mono_sec();
+ 
+ 	refresh_lan_multicast(false);
+ 	lldp_prune_stale(&g_lldp, now);
++	if (g_i1905.fttr_profile.enabled && now >= g_i1905.pair_until_mono)
++		close_profile();
+ 	lldp_periodic_tx(now);
+ 	i1905_periodic_tick(&g_i1905, now);
+ 	uloop_timeout_set(t, i1905_has_pending_acks(&g_i1905) ? 500 :
+@@ -1251,6 +1262,7 @@ static const struct blobmsg_policy bss_slot_pol[__BSS_MAX] = {
+ enum {
+ 	CFG_TOKEN,
+ 	CFG_PAIR_SEC,
++	CFG_FTTR_TARGET,
+ 	CFG_DIAG_SEC,
+ 	CFG_IFNAME,
+ 	CFG_WAN_IFNAME,
+@@ -1364,6 +1376,7 @@ static const struct blobmsg_policy lsta_pol[__LSTA_MAX] = {
+ 
+ static const struct blobmsg_policy cfg_pol[__CFG_MAX] = {
+ 	[CFG_TOKEN]          = { .name = "token",                 .type = BLOBMSG_TYPE_STRING },
++	[CFG_FTTR_TARGET] = { .name = "fttr_target", .type = BLOBMSG_TYPE_STRING },
+ 	[CFG_PAIR_SEC]       = { .name = "pair_sec",              .type = BLOBMSG_TYPE_INT32 },
+ 	[CFG_DIAG_SEC]       = { .name = "diag_sec",              .type = BLOBMSG_TYPE_INT32 },
+ 	[CFG_IFNAME]         = { .name = "ifname",                .type = BLOBMSG_TYPE_STRING },
+@@ -1697,7 +1710,7 @@ static int net_configure(struct ubus_context *ctx, struct ubus_object *obj,
+ 		size_t rem;
+ 		uint8_t cnt = 0;
+ 
+-		memset(g_i1905.bss, 0, sizeof(g_i1905.bss));
++		struct i1905_bss_cfg pending = {0};
+ 		blobmsg_for_each_attr(cur, tb[CFG_BSS_SLOTS], rem) {
+ 			struct blob_attr *sb[__BSS_MAX];
+ 			if (cnt >= I1905_MAX_BSS_SLOTS)
+@@ -1706,7 +1719,8 @@ static int net_configure(struct ubus_context *ctx, struct ubus_object *obj,
+ 				      blobmsg_data(cur), blobmsg_data_len(cur));
+ 			if (!sb[BSS_SSID])
+ 				continue;
+-			struct i1905_bss_cfg *slot = &g_i1905.bss[cnt++];
++			cnt++;
++			struct i1905_bss_cfg *slot = &pending;
+ 			slot->enabled = !sb[BSS_ENABLED] || blobmsg_get_bool(sb[BSS_ENABLED]);
+ 			slot->band_mask = sb[BSS_BAND_MASK] ?
+ 					  (uint8_t)blobmsg_get_u32(sb[BSS_BAND_MASK]) : 0x03U;
+@@ -1732,7 +1746,9 @@ static int net_configure(struct ubus_context *ctx, struct ubus_object *obj,
+ 				slot->wsc_encr = 0x0008U;
+ 			}
+ 		}
+-		g_i1905.bss_count = cnt;
++		close_profile();
++		if (cnt == 1)
++			g_i1905.fttr_profile = pending;
+ 		for (unsigned int pi = 0; pi < I1905_MAX_PEERS; pi++) {
+ 			g_i1905.peers[pi].tp_wlan_sync_tries = 0;
+ 			g_i1905.peers[pi].tp_wlan_sync_mono = 0;
+@@ -1751,8 +1767,14 @@ static int net_configure(struct ubus_context *ctx, struct ubus_object *obj,
+ 
+ 	if (tb[CFG_PAIR_SEC]) {
+ 		int sec = (int)blobmsg_get_u32(tb[CFG_PAIR_SEC]);
+-		if (sec > 600)
+-			sec = 600;
++		if (sec > 60)
++			sec = 60;
++		if (sec <= 0 || !tb[CFG_FTTR_TARGET] || !tb[CFG_BSS_SLOTS] ||
++		    !g_i1905.fttr_profile.enabled || !g_i1905.fttr_profile.key[0] ||
++		    !parse_unicast_mac(blobmsg_get_string(tb[CFG_FTTR_TARGET]), g_i1905.fttr_target)) {
++			close_profile();
++			sec = 0;
++		}
+ 		g_pair_until_mono = (sec > 0) ? (now_mono + (int64_t)sec) : 0;
+ 		g_i1905.pair_until_mono = g_pair_until_mono;
+ 		if (sec > 0) {
+@@ -2463,6 +2485,15 @@ int main(void)
+ 
+ 	(void)read_if_hwaddr(g_ifname, init_mac);
+ 	i1905_init(&g_i1905, init_mac, l2_eth_tx_cb, l2_event_to_ubus_cb, NULL);
++	g_i1905.proto_mode = PROTO_MODE_EASYMESH_STD;
++	g_i1905.wps_gate_1905 = true;
++	g_i1905.is_controller = g_i1905.is_established_ctrl = true;
++	g_i1905.is_unconfigured_agent = false;
++	g_i1905.role_tier = ZWRT_TIER_EXPLICIT_CTRL;
++	g_i1905.is_wired_ac = true;
++	g_i1905.enabled = true;
++	g_i1905.roam_force = false;
++	close_profile();
+ 	lldp_init(&g_lldp);
+ 
+ 	g_l2_sock = socket(AF_PACKET, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC,
+diff --git a/zte-meshd/Makefile b/zte-meshd/Makefile
+index 734f2f2..695a7fd 100644
+--- a/zte-meshd/Makefile
++++ b/zte-meshd/Makefile
+@@ -4,7 +4,7 @@ include $(INCLUDE_DIR)/kernel.mk
+ 
+ PKG_NAME:=zte-meshd
+ PKG_VERSION:=3.0.0
+-PKG_RELEASE:=8
++PKG_RELEASE:=9
+ PKG_FILE_DEPENDS:=$(CURDIR)/src $(CURDIR)/files
+ PKG_LICENSE:=GPL-2.0-only
+ 
+@@ -14,8 +14,8 @@ define Package/zte-meshd
+   SECTION:=net
+   CATEGORY:=Network
+   SUBMENU:=Wireless
+-  TITLE:=ZWRT Wi-Fi Mesh & EasyMesh Controller Daemon
+-  DEPENDS:=+wifi-scripts +iwinfo +libubox +libubus +libblobmsg-json \
++  TITLE:=G7615V2 manual EasyMesh controller
++  DEPENDS:=+wifi-scripts +libubox +libubus +libblobmsg-json \
+            +ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +ucode-mod-uloop
+ endef
+ 
+@@ -47,26 +47,11 @@ define Build/Compile
+ endef
+ 
+ define Package/zte-meshd/install
+-	$(INSTALL_DIR) $(1)/usr/sbin $(1)/usr/libexec/zte-mesh \
+-		$(1)/usr/share/zte-mesh/backends $(1)/usr/share/zte-mesh/protocols \
+-		$(1)/etc/config $(1)/etc/init.d \
+-		$(1)/etc/hotplug.d/button $(1)/etc/rc.wps
++	$(INSTALL_DIR) $(1)/usr/libexec/zte-mesh $(1)/etc/config $(1)/etc/init.d
+ 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/zte-mesh-transport $(1)/usr/libexec/zte-mesh/zte-mesh-transport
+-	$(INSTALL_BIN) ./files/zte-meshd.uc $(1)/usr/sbin/zte-meshd
+-	$(INSTALL_BIN) ./files/zte-mesh-survey.uc $(1)/usr/libexec/zte-mesh/zte-mesh-survey.uc
+-	$(INSTALL_DATA) ./files/backends/mt76.uc $(1)/usr/share/zte-mesh/backends/mt76.uc
+-	$(INSTALL_DATA) ./files/backends/ath11k.uc $(1)/usr/share/zte-mesh/backends/ath11k.uc
+-	$(INSTALL_DATA) ./files/backends/ath12k.uc $(1)/usr/share/zte-mesh/backends/ath12k.uc
+-	$(INSTALL_DATA) ./files/backends/mtwifi.uc $(1)/usr/share/zte-mesh/backends/mtwifi.uc
+-	$(INSTALL_DATA) ./files/backends/mac80211-generic.uc $(1)/usr/share/zte-mesh/backends/mac80211-generic.uc
+-	$(INSTALL_DATA) ./files/backends/fttr-omci.uc $(1)/usr/share/zte-mesh/backends/fttr-omci.uc
+-	$(INSTALL_DATA) ./files/protocols/registry.uc $(1)/usr/share/zte-mesh/protocols/registry.uc
+-	$(INSTALL_DATA) ./files/protocols/l2_generic.uc $(1)/usr/share/zte-mesh/protocols/l2_generic.uc
+ 	$(INSTALL_CONF) ./files/zte_mesh.config $(1)/etc/config/zte_mesh
+ 	chmod 0600 $(1)/etc/config/zte_mesh
+ 	$(INSTALL_BIN) ./files/zte-meshd.init $(1)/etc/init.d/zte-meshd
+-	$(INSTALL_DATA) ./files/wps.button $(1)/etc/hotplug.d/button/10-zte-mesh-wps
+-	$(INSTALL_BIN) ./files/10-zte-mesh.wps $(1)/etc/rc.wps/10-zte-mesh
+ endef
+ 
+ $(eval $(call BuildPackage,zte-meshd))
+diff --git a/luci-app-zte-mesh/Makefile b/luci-app-zte-mesh/Makefile
+index 2ea30ed..b4a3f3a 100644
+--- a/luci-app-zte-mesh/Makefile
++++ b/luci-app-zte-mesh/Makefile
+@@ -1,13 +1,13 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ include $(TOPDIR)/rules.mk
+ 
+-LUCI_TITLE:=LuCI support for ZWRT Mesh
++LUCI_TITLE:=G7615V2 manual EasyMesh management
+ LUCI_DEPENDS:=+luci-base +rpcd-mod-ucode +zte-meshd
+ LUCI_PKGARCH:=all
+ 
+ PKG_NAME:=luci-app-zte-mesh
+ PKG_VERSION:=3.0.0
+-PKG_RELEASE:=4
++PKG_RELEASE:=5
+ PKG_LICENSE:=GPL-2.0-only
+ 
+ include $(TOPDIR)/feeds/luci/luci.mk

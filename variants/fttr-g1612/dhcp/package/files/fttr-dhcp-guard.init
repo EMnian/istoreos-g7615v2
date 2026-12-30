@@ -1,0 +1,27 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+# Run once after fw4 and before zte-fttrd. Match by name even before fttr0 exists.
+START=21
+STOP=85
+
+extra_command "status" "Show requested mode, active rule and drop counters"
+
+start() {
+	/usr/sbin/fttr-dhcp-guard apply
+}
+
+reload() {
+	start
+}
+
+restart() {
+	start
+}
+
+stop() {
+	/usr/sbin/fttr-dhcp-guard stop
+}
+
+status() {
+	/usr/sbin/fttr-dhcp-guard status
+}

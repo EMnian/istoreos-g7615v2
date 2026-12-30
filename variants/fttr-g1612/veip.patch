@@ -1,0 +1,275 @@
+--- a/zte-fttrd/files/zte_fttr.config
++++ b/zte-fttrd/files/zte_fttr.config
+@@ -52,6 +52,8 @@
+ 	# G7615V2 lab only. Exact SN of a single factory G1612. Empty = r36.
+ 	# Next run: repeat a bad MIB upload once, pause on failure, read ME 47.
+ 	# option omci_g1612_sn ''
++	# Extra opt-in. Only create missing ME171 on a confirmed G1612 VEIP.
++	# option omci_g1612_veip '0'
+ 
+ # Management VLAN to the slaves: the master provisions it over OMCI (IP host
+ # bridge port with a VLAN filter, no change to the user bridge) and serves it
+--- a/zte-fttrd/src/omci_olt.c
++++ b/zte-fttrd/src/omci_olt.c
+@@ -404,6 +404,101 @@
+ 	return false;
+ }
+ 
++/* Optional G1612 profile. This is a separate, fail-closed tail of CONFIG,
++ * after all normal writes and ME47 readbacks. No retry of an ambiguous
++ * write, no overwrite of an existing instance and no speculative delete. */
++enum veip_step {
++	V_MODEL, V_MARKER, V_FREE, V_CREATE, V_TPID, V_UNTAG, V_SINGLE, V_DOUBLE
++};
++
++static bool omci_veip_req(const struct fttr_onu *o, struct omci_req *r)
++{
++	const struct fttr_omci_diag *d = &o->diag;
++	unsigned int step = o->prov_step - d->check_total;
++
++	if (d->veip_profile != VEIP_PENDING || !d->guard || d->rejected ||
++	    !d->veip_confirmed || !o->omci_has_veip || o->omci_veip != 0x0101U ||
++	    d->has_ext_vlan || o->omci_is_zwrt || o->omci_zwrt_last ||
++	    !d->mib_total || d->mib_received != d->mib_total ||
++	    !d->check_total || d->check_ok != d->check_total || o->prov_failed)
++		return false;
++	r->type = OMCI_ACT_GET;
++	if (step == V_MODEL) {
++		r->me_class = 257U;
++		put16(r->c, 0x8000U);
++		return true;
++	}
++	if (step == V_MARKER) {
++		r->me_class = FTTR_ZWRT_ME;
++		put16(r->c, 0xe000U);
++		return true;
++	}
++	r->me_class = 171U;
++	r->me_inst = 0xf001U;
++	switch (step) {
++	case V_FREE:
++		put16(r->c, 0x8200U);
++		return true;
++	case V_CREATE:
++		r->type = OMCI_ACT_CREATE;
++		/* Association type 0: MAC bridge port, not the VEIP instance. */
++		put16(r->c + 1, OMCI_BP_VEIP);
++		return true;
++	case V_TPID:
++		r->type = OMCI_ACT_SET;
++		put16(r->c, 0x3800U);
++		put16(r->c + 2, 0x8100U);
++		put16(r->c + 4, 0x8100U);
++		return true;
++	case V_UNTAG:
++	case V_SINGLE:
++	case V_DOUBLE:
++		/* One default filter row per Set. Wildcard VID, preserve tags. */
++		r->type = OMCI_ACT_SET;
++		put16(r->c, 0x0400U);
++		r->c[2] = step == V_DOUBLE ? 0xe8U : 0xf8U;
++		r->c[6] = step == V_UNTAG ? 0xf8U : 0xe8U;
++		r->c[11] = r->c[15] = 0x0fU;
++		return true;
++	default:
++		return false;
++	}
++}
++
++static void omci_veip_reply(struct fttr_onu *o, const uint8_t *c)
++{
++	struct fttr_omci_diag *d = &o->diag;
++	unsigned int step = o->prov_step - d->check_total;
++
++	d->veip_result = c[0];
++	if (step == V_MODEL) {
++		char name[21] = {0};
++		unsigned int n = 0;
++
++		while (n < 20U && c[n + 3U]) {
++			name[n] = (char)c[n + 3U];
++			n++;
++		}
++		while (n && name[n - 1U] == ' ')
++			name[--n] = 0;
++		if (c[0] || get16(c + 1) != 0x8000U ||
++		    (strcmp(name, "G1612") && strcmp(name, "ZXHN G1612")))
++			d->veip_profile = VEIP_SKIPPED;
++	} else if (step == V_MARKER) {
++		/* Positive marker or no definitive negative answer: never write. */
++		if (c[0] != 4U && c[0] != 5U)
++			d->veip_profile = VEIP_SKIPPED;
++	} else if (step == V_FREE) {
++		if (c[0] != 5U)
++			d->veip_profile = c[0] ? VEIP_SKIPPED : VEIP_EXISTS;
++	} else if (c[0]) {
++		d->veip_profile = step == V_CREATE ?
++			(c[0] == 7U ? VEIP_EXISTS : VEIP_REJECTED) : VEIP_PARTIAL;
++	} else if (step == V_DOUBLE) {
++		d->veip_profile = VEIP_APPLIED;
++	}
++}
++
+ /* Request for the current phase; false when provisioning is complete */
+ static bool omci_prov_req(const struct fttr_onu *onu, struct omci_req *r)
+ {
+@@ -423,7 +518,7 @@
+ 	case OMCI_PROV_CONFIG:
+ 		if (onu->diag.checking) {
+ 			if (onu->prov_step >= onu->diag.check_total)
+-				return false;
++				return omci_veip_req(onu, r);
+ 			r->type = OMCI_ACT_GET;
+ 			r->me_class = 47U;
+ 			r->me_inst = onu->diag.ports[onu->prov_step].inst;
+@@ -474,6 +569,8 @@
+ 		bool ok = onu->prov_phase == OMCI_PROV_CONFIG && !onu->prov_failed;
+ 
+ 		onu->diag.checking = false;
++		if (onu->diag.veip_profile == VEIP_PENDING)
++			onu->diag.veip_profile = VEIP_SKIPPED;
+ 		onu->diag.finished = true;
+ 		onu->diag.failed = !ok;
+ 		if (!ok)
+@@ -520,6 +617,7 @@
+ 	onu->prov_total = 0U;
+ 	onu->diag.mib_received = 0U;
+ 	onu->diag.mib_total = 0U;
++	onu->diag.has_ext_vlan = false;
+ 	onu->omci_uni_cnt = 0U;
+ 	memset(onu->omci_uni, 0, sizeof(onu->omci_uni));
+ 	onu->omci_has_veip = false;
+@@ -550,6 +648,8 @@
+ 	onu->diag.active = true;
+ 	onu->diag.guard = ctx->native_auto == FTTR_NATIVE_G7615V2 &&
+ 			  ctx->cfg.omci_g1612_sn[0] && !strcmp(ctx->cfg.omci_g1612_sn, onu->sn);
++	if (onu->diag.guard && ctx->cfg.omci_g1612_veip)
++		onu->diag.veip_profile = VEIP_PENDING;
+ 	omci_clear_snapshot(onu);
+ 	/* Fixed for the whole run, so every step and its reply agree */
+ 	onu->omci_mgmt_vid = ctx->cfg.mgmt_enabled ? ctx->cfg.mgmt_vid : 0U;
+@@ -591,6 +691,10 @@
+ 	uint16_t mask = get16(&c[4]);
+ 
+ 	switch (me_class) {
++	case 171U:
++		/* A pre-existing rule may already bind the desired port. */
++		onu->diag.has_ext_vlan = true;
++		break;
+ 	case 11U: /* PPTP Ethernet UNI */
+ 		for (uint8_t i = 0; i < onu->omci_uni_cnt; i++)
+ 			if (onu->omci_uni[i] == inst)
+@@ -950,6 +1054,8 @@
+ 		return;
+ 	}
+ 	d->mib_stopped = true;
++	if (d->veip_profile == VEIP_PENDING)
++		d->veip_profile = VEIP_SKIPPED;
+ 	d->finished = true;
+ 	d->failed = true;
+ 	onu->prov_failed = true;
+@@ -991,6 +1097,8 @@
+ 	if (c[0] == 0U && get16(c + 1) == 0xf000U) {
+ 		if (!memcmp(c + 3, d->ports[i].attrs, sizeof(d->ports[i].attrs))) {
+ 			d->check_ok++;
++			if (d->ports[i].inst == OMCI_BP_VEIP)
++				d->veip_confirmed = true;
+ 			return;
+ 		}
+ 		d->check_mismatch++;
+@@ -1014,7 +1122,10 @@
+ 		return;
+ 
+ 	if (onu->prov_phase == OMCI_PROV_CONFIG && onu->diag.checking) {
+-		omci_port_reply(onu, f->content);
++		if (onu->prov_step < onu->diag.check_total)
++			omci_port_reply(onu, f->content);
++		else
++			omci_veip_reply(onu, f->content);
+ 		onu->prov_step++;
+ 		omci_prov_send(ctx, onu, false);
+ 		return;
+@@ -1108,6 +1219,13 @@
+ 		/* A silent slave leaves all remaining ports unverified. Bound the
+ 		 * total additional silence to one timeout, without link recovery. */
+ 		if (o->prov_phase == OMCI_PROV_CONFIG && o->diag.checking) {
++			if (o->prov_step >= o->diag.check_total) {
++				o->diag.veip_profile = o->prov_step - o->diag.check_total > V_CREATE ?
++					VEIP_PARTIAL : VEIP_TIMEOUT;
++				o->diag.veip_result = 0U;
++				omci_prov_send(ctx, o, false);
++				continue;
++			}
+ 			if (!o->diag.check_inst)
+ 				o->diag.check_inst = o->diag.ports[o->prov_step].inst;
+ 			o->diag.check_unknown += o->diag.check_total - o->prov_step;
+@@ -1167,6 +1285,8 @@
+ 			o->onu_id, o->sn, o->prov_phase, o->prov_step);
+ 		/* The run ends here, so its probe will not come */
+ 		o->diag.failed = true;
++		if (o->diag.veip_profile == VEIP_PENDING)
++			o->diag.veip_profile = VEIP_SKIPPED;
+ 		o->diag.finished = true;
+ 		o->diag.check_total = 0U;
+ 		if (o->omci_mgmt_vid && o->omci_mgmt_state == FTTR_MGMT_PROBING)
+--- a/zte-fttrd/src/zte_fttrd.c
++++ b/zte-fttrd/src/zte_fttrd.c
+@@ -291,6 +291,7 @@
+ 	ctx->cfg.drift_interval_ms = FTTR_DRIFT_INTERVAL_MS;
+ 	ctx->cfg.urx_profile = FTTR_URX_AUTO;
+ 	ctx->cfg.omci_g1612_sn[0] = '\0';
++	ctx->cfg.omci_g1612_veip = false;
+ 	/* Both read the same chip ID, but were tested with different setups */
+ 	ctx->native_auto = board_is("zte,g7615av5") ? FTTR_NATIVE_STOCK :
+ 			   board_is("zte,g7615v2") ? FTTR_NATIVE_G7615V2 :
+@@ -319,6 +320,8 @@
+ 				if ((v = uci_lookup_option_string(u, s, "omci_g1612_sn")) &&
+ 				    (strlen(v) == 12 || strlen(v) == 16))
+ 					snprintf(ctx->cfg.omci_g1612_sn, sizeof(ctx->cfg.omci_g1612_sn), "%s", v);
++				if ((v = uci_lookup_option_string(u, s, "omci_g1612_veip")))
++					ctx->cfg.omci_g1612_veip = !strcmp(v, "1");
+ 				if ((v = uci_lookup_option_string(u, s, "auth_mode")))
+ 					ctx->cfg.auto_auth = strcmp(v, "whitelist") != 0;
+ 				if ((v = uci_lookup_option_string(u, s, "hairpin")))
+@@ -600,7 +603,14 @@
+ 	if (!o->online || !d->active)
+ 		return;
+ 	void *table = blobmsg_open_table(b, "omci_diag");
+-
++	static const char *const states[] = {
++		[VEIP_OFF] = "off", [VEIP_PENDING] = "pending", [VEIP_SKIPPED] = "skipped",
++		[VEIP_APPLIED] = "applied", [VEIP_REJECTED] = "rejected", [VEIP_EXISTS] = "exists",
++		[VEIP_TIMEOUT] = "timeout", [VEIP_PARTIAL] = "partial"
++	};
++
++	blobmsg_add_string(b, "veip_profile", states[d->veip_profile]);
++	blobmsg_add_u32(b, "veip_result", d->veip_result);
+ 	blobmsg_add_u8(b, "guard", d->guard);
+ 	blobmsg_add_u32(b, "mib_received", d->mib_received);
+ 	blobmsg_add_u32(b, "mib_total", d->mib_total);
+--- a/zte-fttrd/src/zte_fttrd.h
++++ b/zte-fttrd/src/zte_fttrd.h
+@@ -495,8 +495,15 @@
+ 	uint32_t down_payload_bytes;
+ };
+ 
++enum fttr_veip_profile {
++	VEIP_OFF, VEIP_PENDING, VEIP_SKIPPED, VEIP_APPLIED,
++	VEIP_REJECTED, VEIP_EXISTS, VEIP_TIMEOUT, VEIP_PARTIAL
++};
++
+ /* One provisioning run. Keep admission, OMCI progress and port checks separate. */
+ struct fttr_omci_diag {
++	uint8_t veip_profile, veip_result;
++	bool veip_confirmed, has_ext_vlan;
+ 	bool active, guard, mib_retried, mib_stopped, finished, failed;
+ 	uint16_t mib_received, mib_total, first_received, first_total;
+ 	uint16_t reject_me, reject_inst, check_inst;
+@@ -732,6 +739,7 @@
+ 	uint16_t drift_interval_ms;	/* stock drift_control_interval */
+ 	uint8_t urx_profile;	/* enum fttr_urx_profile */
+ 	char omci_g1612_sn[17];	/* opt in one exact ONU at the next provisioning run */
++	bool omci_g1612_veip;	/* extra opt-in for transparent VEIP rules */
+ 	uint8_t dba_mode;	/* enum fttr_dba_mode, read at start only */
+ 	/* hw DBA only. 0 = stock: assured 200000 B/s, max 1230 Mb/s */
+ 	uint32_t guaranteed_mbps;

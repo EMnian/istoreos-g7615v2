@@ -1,0 +1,8 @@
+{
+	"admin/network/zte-mesh": {
+		"title": "FTTR 无线管理",
+		"order": 37,
+		"action": { "type": "view", "path": "zte-mesh/controller" },
+		"depends": { "acl": [ "luci-app-zte-mesh" ] }
+	}
+}

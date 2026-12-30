@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: GPL-2.0-only
+'use strict';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+
+function failure(msg) { return { ok: false, error: msg }; }
+function valid_mac(m) {
+	return type(m) == 'string' && m != '00:00:00:00:00:00' &&
+		!!match(m, /^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$/);
+}
+function net(method, args) {
+	const b = connect(null, 3);
+	return b ? b.call('zte.mesh.net', method, args || {}) : null;
+}
+function active() {
+	const u = cursor();
+	u.load('zte_mesh');
+	const g = u.get_all('zte_mesh', 'global') || {};
+	return g.enabled == '1' && g.fttr_controller == '1' && g.role == 'master';
+}
+function profiles(selected) {
+	const u = cursor();
+	const out = [];
+	u.load('wireless');
+	u.foreach('wireless', 'wifi-iface', (s) => {
+		const lan = type(s.network) == 'array' ? (length(s.network) == 1 && s.network[0] == 'lan') : s.network == 'lan';
+		const radio = u.get_all('wireless', s.device);
+		if (!lan || !radio || radio.disabled == '1' || s.mode != 'ap' || s.disabled == '1' ||
+		    s.isolate == '1' || !length(s.ssid || '') || length(s.ssid) > 32 ||
+		    !(s.encryption in [ 'psk2', 'sae', 'sae-mixed' ]) || type(s.key) != 'string' ||
+		    length(s.key) < 8 || length(s.key) > 63)
+			return;
+		if (selected == null)
+			push(out, { id: s['.name'], ssid: s.ssid, device: s.device });
+		else if (s['.name'] == selected)
+			push(out, { enabled: true, ssid: s.ssid, key: s.key, encryption: s.encryption,
+				hidden: s.hidden == '1', band_mask: 3, is_backhaul: false });
+	});
+	return out;
+}
+function snapshot() {
+	const on = active();
+	const state = on ? net('status') : null;
+	const ready = !!state?.l2_ready;
+	const peers = ready ? net('peers_1905') : null;
+	const nodes = [];
+	const moves = [];
+	const cells = {};
+	for (let p in (peers?.peers || [])) {
+		if (!valid_mac(p.al_mac) || +(p.age_sec ?? 999) > 45)
+			continue;
+		const agent = !!(p.map_profile || p.cap_reported || p.wsc_provisioned || length(p.radios || []));
+		push(nodes, { id: p.al_mac, model: p.model || '1905.1', port: p.rx_ifname || '',
+			agent: agent, sent: !!p.wsc_provisioned });
+		if (!p.wsc_provisioned)
+			continue;
+		for (let bd in (p.bss_detail || [])) {
+			if (!valid_mac(bd.bssid) || !length(bd.ssid || ''))
+				continue;
+			for (let r in (p.radios || []))
+				if (r.ruid == bd.ruid && r.channel > 0 && r.channel <= 177)
+					cells[bd.bssid] = { owner: p.al_mac, ssid: bd.ssid, channel: r.channel };
+		}
+	}
+	for (let p in (peers?.peers || [])) {
+		if (!p.wsc_provisioned || +(p.age_sec ?? 999) > 45)
+			continue;
+		for (let sta in (p.stas || [])) {
+			const src = cells[sta.bssid];
+			if (!src || src.owner != p.al_mac || !valid_mac(sta.mac) || !(sta.kv_flags & 2))
+				continue;
+			for (let addr, dst in cells)
+				if (dst.ssid == src.ssid && addr != sta.bssid)
+					push(moves, { dst_mac: p.al_mac, cur_bssid: sta.bssid, sta_mac: sta.mac,
+						target_bssid: addr, channel: dst.channel });
+		}
+	}
+	return { enabled: on, ready: ready, remaining: +(state?.pair_remaining || 0),
+		nodes: nodes, moves: moves, profiles: on ? profiles(null) : [] };
+}
+function cancel() {
+	return net('configure', { pair_sec: 0, bss_slots: [] });
+}
+const methods = {
+	get_dashboard: { call: snapshot },
+	set_enabled: {
+		args: { enabled: false },
+		call: function(req) {
+			const on = req.args.enabled === true;
+			const u = cursor();
+			u.load('zte_mesh');
+			if (!u.get('zte_mesh', 'global'))
+				return failure('缺少控制器配置');
+			if (on && u.get('zte_mesh', 'global', 'role') != 'master')
+				return failure('已有其他 Mesh 角色，请保留现有配置并检查冲突');
+			u.set('zte_mesh', 'global', 'enabled', on ? '1' : '0');
+			u.set('zte_mesh', 'global', 'fttr_controller', on ? '1' : '0');
+			if (!u.commit('zte_mesh'))
+				return failure('无法保存开关');
+			const rc = on ? system('/etc/init.d/zte-meshd restart') : system('/etc/init.d/zte-meshd stop');
+			return rc == 0 ? { ok: true } : failure('控制器启停失败，请复核服务状态');
+		}
+	},
+	sync: {
+		args: { peer: '', profile: '', confirm: false },
+		call: function(req) {
+			const a = req.args;
+			const s = snapshot();
+			if (!s.ready || s.remaining || a.confirm !== true || !length(a.profile || ''))
+				return failure('请确认目标及无线配置，且当前没有其他窗口');
+			const n = filter(s.nodes, (v) => v.id == a.peer && v.agent);
+			if (length(n) != 1)
+				return failure('找不到可用的 EasyMesh 节点');
+			const slot = profiles(a.profile);
+			if (length(slot) != 1)
+				return failure('所选 LAN 无线配置不可用');
+			const result = net('configure', { pair_sec: 60, fttr_target: a.peer, wps_gate_1905: true,
+				proto_mode: 'easymesh_std', bss_slots: slot });
+			if (!result?.ok || !result?.pair_remaining || !net('i1905_action', { cmd: 'renew' })?.ok) {
+				cancel();
+				return failure('无法启动同步');
+			}
+			return { ok: true };
+		}
+	},
+	cancel: { call: function() { return active() ? (cancel() || failure('服务未就绪')) : failure('未启用'); } },
+	steer: {
+		args: { sta: '', target: '' },
+		call: function(req) {
+			const candidates = filter(snapshot().moves, (m) => m.sta_mac == req.args.sta && m.target_bssid == req.args.target);
+			if (length(candidates) != 1)
+				return failure('终端或目标 AP 的状态已变化');
+			const m = candidates[0];
+			m.cmd = 'steer';
+			return net('i1905_action', m) || failure('引导请求失败');
+		}
+	}
+};
+return { 'luci.zte_mesh': methods };

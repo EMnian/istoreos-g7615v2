@@ -1,0 +1,139 @@
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
+@@ -5,6 +5,61 @@
+ 'require ui';
+ 'require zte-fttr.api as api';
+ 'require zte-fttr.panel as panel';
++
++/* A snapshot of the current OMCI run, independent of the ONU's online state. */
++function omciDetails(onu) {
++	var d = onu.online && onu.omci_diag;
++	if (!d || d.finished == null) return '';
++
++	function row(title, value) {
++		return E('div', { 'class': 'zfttr-row' }, [ E('label', {}, title), E('span', {}, [ value ]) ]);
++	}
++	function instance(id) {
++		return '0x' + ('0000' + Number(id).toString(16)).slice(-4);
++	}
++
++	function port(id) {
++		var label = { 257: '单播光口', 258: '广播光口', 259: '组播光口', 41217: '虚拟网口' }[id];
++		if (id >= 0x2101 && id <= 0x2108) label = 'UNI ' + (id - 0x2100);
++		return instance(id) + (label ? '（' + label + '）' : '');
++	}
++
++	/* Result 7 means the instance already exists. */
++	var rejected = d.rejected > 0 && d.reject_result > 0 && d.reject_result !== 7;
++	var status = api.pill('muted', '进行中');
++	if (d.mib_stopped) status = api.pill('err', '配置已暂停');
++	else if (d.failed) status = api.pill('err', '未同步');
++	else if (d.finished) {
++		if (!d.mib_complete) status = api.pill('warn', '清单不完整，下发可能不全');
++		else if (rejected || d.check_mismatch) status = api.pill('warn', '部分下发异常');
++		else if (!d.uni_count) status = api.pill('warn', '未发现物理网口');
++		else if (d.check_ok < d.check_total) status = api.pill('warn', '桥口尚未全部确认');
++		else status = api.pill('muted', '本轮下发结束');
++	}
++
++	var mib = d.mib_complete ? '完整' : (d.finished || d.mib_stopped ? '不完整' : '读取中');
++	if (d.mib_total) mib += ' ' + d.mib_received + '/' + d.mib_total;
++	if (d.mib_retried) mib += ' · 已重试' + (d.first_total ? '（首次 ' + d.first_received + '/' + d.first_total + '）' : '');
++	var rows = [
++		row('OMCI 业务下发', status),
++		row('MIB 清单', mib + (d.guard ? ' · 重试和回读已启用' : ' · 重试和回读未启用')),
++		row('本轮发现的接口', 'UNI ' + d.uni_count + ' 个 · VEIP ' + (d.veip ? '已发现' : '未发现'))
++	];
++	if (rejected)
++		rows.push(row('建桥与解锁', '明确拒绝 ' + d.rejected + ' 次 · 首次 ME ' + d.reject_me +
++			' 实例 ' + instance(d.reject_inst) + ' · 返回码 ' + d.reject_result));
++
++	var check = d.guard ? (d.finished ? '未执行' : '待检查') : '未启用';
++	if (d.check_total) {
++		check = '一致 ' + d.check_ok + '/' + d.check_total;
++		if (d.check_mismatch) check += ' · 不符或缺失 ' + d.check_mismatch;
++		if (d.check_unknown) check += ' · 无法确认 ' + d.check_unknown;
++		if (d.check_mismatch || d.check_unknown) check += ' · 首个异常实例 ' + port(d.check_inst);
++		if (!d.finished && d.check_ok + d.check_mismatch + d.check_unknown < d.check_total) check += ' · 待完成';
++	}
++	rows.push(row('桥口回读（ME 47）', check));
++	return E('div', { 'class': 'zfttr-form' }, rows);
++}
+ 
+ return view.extend({
+ 	busy: false,
+@@ -28,11 +83,11 @@
+ 			'checked': onu.whitelisted ? 'checked' : null
+ 		});
+ 
+-		var uniRows = (onu.unis || []).map(function(u) {
++		var uniRows = (onu.online && onu.omci_diag && onu.omci_diag.uni_count === 0 ? [] : (onu.unis || [])).map(function(u) {
+ 			return E('tr', {}, [
+ 				E('td', {}, [ 'UNI ' + u.port ]),
+ 				E('td', {}, u.link ? api.pill('ok', u.speed_mbps + ' Mbps') : api.pill('muted', '未连接')),
+-				E('td', {}, [ u.vlan_id > 0 ? ('VLAN ' + u.vlan_id) : '透明桥接' ])
++				E('td', {}, [ u.vlan_id > 0 ? ('VLAN ' + u.vlan_id) : '未设置 VLAN' ])
+ 			]);
+ 		});
+ 
+@@ -51,6 +106,7 @@
+ 					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '设备 SN'), E('strong', {}, [ onu.sn ]) ]),
+ 					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '终端型号 / GEM'), E('span', {}, [ (onu.model || '-') + ' (GEM: ' + (onu.data_gem || '-') + ')' ]) ]),
+ 					E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '双端光功率'), E('span', {}, [ '从光猫收光: ' + api.fmtDbm(onu.online ? onu.onu_rx_dbm : null) + ' / 主光猫突发收光: ' + api.fmtDbm(onu.online ? onu.olt_rx_dbm : null), api.opticalFixMark(onu) ]) ]),
++					omciDetails(onu),
+ 					(onu.online && !onu.blocked && webUrl) ? E('div', { 'class': 'zfttr-row' }, [ E('label', {}, '管理页面'),
+ 						E('a', { 'href': webUrl, 'target': '_blank', 'rel': 'noopener noreferrer', 'style': 'font-family:var(--zfttr-mono);' }, [ webUrl ]) ]) : '',
+ 					E('div', { 'class': 'zfttr-row' }, [ E('label', { 'for': 'op-alias' }, '房间名称'), aliasInput ]),
+@@ -58,7 +114,7 @@
+ 				]),
+ 				uniRows.length ? E('div', { 'class': 'zfttr-table-wrap', 'style': 'margin-top:12px;' }, [
+ 					E('table', { 'class': 'zfttr-table' }, [
+-						E('thead', {}, E('tr', {}, [ E('th', {}, '端口'), E('th', {}, '链路状态'), E('th', {}, 'VLAN 模式') ])),
++						E('thead', {}, E('tr', {}, [ E('th', {}, '端口'), E('th', {}, '链路状态'), E('th', {}, '本地 VLAN 设置') ])),
+ 						E('tbody', {}, uniRows)
+ 					])
+ 				]) : '',
+--- a/luci-app-zte-fttr/root/usr/share/rpcd/ucode/luci.zte_fttr
++++ b/luci-app-zte-fttr/root/usr/share/rpcd/ucode/luci.zte_fttr
+@@ -618,6 +618,20 @@
+ 	};
+ }
+ 
++/* Only expose the current run's flags and counters, never the raw ubus table. */
++function omci_diagnostics(d) {
++	const out = {};
++	for (let k in [ 'guard', 'mib_retried', 'mib_complete', 'mib_stopped', 'veip', 'finished', 'failed' ])
++		out[k] = d[k] === true || d[k] === 1;
++	for (let k in [
++		'mib_total', 'mib_received', 'first_total', 'first_received', 'uni_count',
++		'rejected', 'reject_me', 'reject_inst', 'reject_result',
++		'check_total', 'check_ok', 'check_mismatch', 'check_unknown', 'check_inst'
++	])
++		out[k] = (type(d[k]) == 'int' && d[k] >= 0) ? d[k] : 0;
++	return out;
++}
++
+ const methods = {
+ 	get_dashboard: {
+ 		call: function() {
+@@ -672,7 +686,7 @@
+ 					const sn = uc(clean_ascii(o.sn || '', 24));
+ 					seen[sn] = true;
+ 					const sv = saved_onus[sn];
+-					push(onus, {
++					const item = {
+ 						onu_id: o.onu_id,
+ 						sn: sn,
+ 						alias: clean_ascii(sv?.alias || o.alias || sn, 32),
+@@ -700,7 +714,10 @@
+ 						auth_rejects: +(o.auth_rejects || 0),
+ 						auth_retry_s: +(o.auth_retry_s || 0),
+ 						service_open: (o.service_open != null) ? !!o.service_open : !!o.online
+-					});
++					};
++					if (item.online && type(o.omci_diag) == 'object' && o.omci_diag.finished != null)
++						item.omci_diag = omci_diagnostics(o.omci_diag);
++					push(onus, item);
+ 				}
+ 			}
+ 

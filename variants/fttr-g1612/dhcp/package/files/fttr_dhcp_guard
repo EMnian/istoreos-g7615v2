@@ -1,0 +1,4 @@
+# Both keys must explicitly agree. This affects all slaves on the shared port.
+config guard 'main'
+	option enabled '0'
+	option confirm 'off'

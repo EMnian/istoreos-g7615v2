@@ -1,0 +1,27 @@
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/zte-fttr.css
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/zte-fttr.css
+@@ -862,3 +862,24 @@
+ .optics .op-form .cbi-value-field .control-group { display: flex; align-items: center; gap: 6px; }
+ .optics .op-form .cbi-value-field .control-group .cbi-button { border-radius: 8px; margin: 0; }
+ .optics .op-summary { padding-right: 3px; }
++
++.zfttr-modal .zfttr-form { min-width: 0; width: 100%; overflow-wrap: anywhere; }
++.zfttr-modal .zfttr-form > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
++.zfttr-modal .zfttr-form select.zfttr-select {
++	width: 100% !important;
++	min-width: 0 !important;
++	max-width: 100%;
++	margin: 0 !important;
++	box-sizing: border-box;
++	overflow: hidden;
++	text-overflow: ellipsis;
++	font-size: 14px;
++	height: 40px;
++	border: 1px solid var(--edge);
++	border-radius: 9px;
++	padding: 0 28px 0 10px;
++	color: var(--ink);
++	background-color: var(--paper);
++}
++.zfttr-modal .zfttr-form .zfttr-actions { margin: 0; padding: 0; flex-wrap: wrap; }
++.zfttr-modal .zfttr-form .zfttr-actions > * { min-width: 0; max-width: 100%; white-space: normal; }

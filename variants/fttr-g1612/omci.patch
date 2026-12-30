@@ -1,0 +1,396 @@
+--- a/zte-fttrd/files/zte_fttr.config
++++ b/zte-fttrd/files/zte_fttr.config
+@@ -49,6 +49,9 @@
+ 	option guaranteed_mbps '0'
+ 	option max_mbps '0'
+ 	option iptv_vlan '0'
++	# G7615V2 lab only. Exact SN of a single factory G1612. Empty = r36.
++	# Next run: repeat a bad MIB upload once, pause on failure, read ME 47.
++	# option omci_g1612_sn ''
+ 
+ # Management VLAN to the slaves: the master provisions it over OMCI (IP host
+ # bridge port with a VLAN filter, no change to the user bridge) and serves it
+--- a/zte-fttrd/src/omci_olt.c
++++ b/zte-fttrd/src/omci_olt.c
+@@ -421,6 +421,15 @@
+ 		put16(&r->c[0], onu->prov_step);
+ 		return true;
+ 	case OMCI_PROV_CONFIG:
++		if (onu->diag.checking) {
++			if (onu->prov_step >= onu->diag.check_total)
++				return false;
++			r->type = OMCI_ACT_GET;
++			r->me_class = 47U;
++			r->me_inst = onu->diag.ports[onu->prov_step].inst;
++			put16(r->c, 0xf000U); /* bridge, port, TP type, TP pointer */
++			return true;
++		}
+ 		return omci_cfg_step(onu, onu->prov_step, r);
+ 	case OMCI_PROV_OLTG:
+ 		omci_oltg_req(r);
+@@ -451,10 +460,24 @@
+ {
+ 	struct omci_req r;
+ 	uint16_t seq = ctx->omci_tid_seq;
+-
+-	if (!omci_prov_req(onu, &r)) {
++	bool have = omci_prov_req(onu, &r);
++
++	/* Only after all writes, including the management VLAN. Readback cannot
++	 * fail provisioning, change the management probe, or initiate a reset. */
++	if (!have && onu->prov_phase == OMCI_PROV_CONFIG && !onu->prov_failed &&
++	    !onu->diag.checking && onu->diag.check_total) {
++		onu->diag.checking = true;
++		onu->prov_step = 0U;
++		have = omci_prov_req(onu, &r);
++	}
++	if (!have) {
+ 		bool ok = onu->prov_phase == OMCI_PROV_CONFIG && !onu->prov_failed;
+ 
++		onu->diag.checking = false;
++		onu->diag.finished = true;
++		onu->diag.failed = !ok;
++		if (!ok)
++			onu->diag.check_total = 0U;
+ 		onu->prov_phase = OMCI_PROV_IDLE;
+ 		onu->omci_timeouts = 0U;
+ 		if (ok && onu->state == ONU_STATE_O5_OPERATION) {
+@@ -491,6 +514,27 @@
+ 	omci_prov_send(ctx, onu, false);
+ }
+ 
++/* Never merge a partial snapshot with the next one. */
++static void omci_clear_snapshot(struct fttr_onu *onu)
++{
++	onu->prov_total = 0U;
++	onu->diag.mib_received = 0U;
++	onu->diag.mib_total = 0U;
++	onu->omci_uni_cnt = 0U;
++	memset(onu->omci_uni, 0, sizeof(onu->omci_uni));
++	onu->omci_has_veip = false;
++	onu->omci_veip = 0U;
++	onu->omci_has_iphost = false;
++	onu->omci_iphost = 0U;
++	onu->omci_tcont = OMCI_DEF_TCONT;
++	onu->omci_tcont_seen = false;
++	onu->omci_us_queue = 0U;
++	onu->omci_usq_tcont = 0U;
++	onu->omci_ds_queue = 0U;
++	onu->uni_count = 0U;
++	memset(onu->unis, 0, sizeof(onu->unis));
++}
++
+ int omci_olt_provision_onu(struct fttr_ctx *ctx, struct fttr_onu *onu)
+ {
+ 	/* The service model is configured only once the slave may carry it */
+@@ -502,9 +546,11 @@
+ 	onu->mib_counts = false;
+ 	onu->mib_check = false;
+ 	onu->telemetry_turn = 0U;
+-	onu->omci_uni_cnt = 0U;
+-	onu->omci_has_veip = false;
+-	onu->omci_has_iphost = false;
++	memset(&onu->diag, 0, sizeof(onu->diag));
++	onu->diag.active = true;
++	onu->diag.guard = ctx->native_auto == FTTR_NATIVE_G7615V2 &&
++			  ctx->cfg.omci_g1612_sn[0] && !strcmp(ctx->cfg.omci_g1612_sn, onu->sn);
++	omci_clear_snapshot(onu);
+ 	/* Fixed for the whole run, so every step and its reply agree */
+ 	onu->omci_mgmt_vid = ctx->cfg.mgmt_enabled ? ctx->cfg.mgmt_vid : 0U;
+ 	/* Asked again in every run: never act on an earlier answer */
+@@ -513,13 +559,6 @@
+ 	onu->omci_zwrt_caps = 0U;
+ 	memset(onu->omci_zwrt_mac, 0, sizeof(onu->omci_zwrt_mac));
+ 	onu->omci_mgmt_state = onu->omci_mgmt_vid ? FTTR_MGMT_PROBING : FTTR_MGMT_OFF;
+-	onu->omci_tcont = OMCI_DEF_TCONT;
+-	onu->omci_tcont_seen = false;
+-	onu->omci_us_queue = 0U;
+-	onu->omci_ds_queue = 0U;
+-
+-	onu->uni_count = 0U;
+-	memset(onu->unis, 0, sizeof(onu->unis));
+ 	omci_prov_enter(ctx, onu, OMCI_PROV_RESET);
+ 	return 0;
+ }
+@@ -894,6 +933,76 @@
+ 	omci_prov_enter(ctx, onu, OMCI_PROV_OLTG);
+ }
+ 
++/* Unlike a full provisioning retry, getting a fresh snapshot does not
++ * reset the ONU's MIB. Stop after two unusable snapshots in this run. */
++static void omci_bad_snapshot(struct fttr_ctx *ctx, struct fttr_onu *onu)
++{
++	struct fttr_omci_diag *d = &onu->diag;
++
++	fprintf(stderr, "zte-fttrd: onu=%u unusable MIB %u/%u, %s\n", onu->onu_id,
++		d->mib_received, d->mib_total, d->mib_retried ? "configuration paused" : "retrying upload");
++	if (!d->mib_retried) {
++		d->first_received = d->mib_received;
++		d->first_total = d->mib_total;
++		d->mib_retried = true;
++		omci_clear_snapshot(onu);
++		omci_prov_enter(ctx, onu, OMCI_PROV_UPLOAD);
++		return;
++	}
++	d->mib_stopped = true;
++	d->finished = true;
++	d->failed = true;
++	onu->prov_failed = true;
++	onu->prov_phase = OMCI_PROV_IDLE;
++	if (onu->omci_mgmt_vid)
++		onu->omci_mgmt_state = omci_mgmt_state_settled(onu);
++}
++
++static void omci_note_port(struct fttr_onu *onu, const struct omci_req *r, uint8_t result)
++{
++	struct fttr_omci_diag *d = &onu->diag;
++
++	if (r->mgmt || (r->me_class != 45U && r->me_class != 47U &&
++			r->me_class != 11U && r->me_class != 329U))
++		return;
++	if (result && result != 7U) {
++		if (!d->rejected) {
++			d->reject_me = r->me_class;
++			d->reject_inst = r->me_inst;
++			d->reject_result = result;
++		}
++		d->rejected++;
++	}
++	/* Keep the actual request even after an explicit refusal. A port may
++	 * already exist, with matching or different attributes. */
++	if (d->guard && r->me_class == 47U && r->type == OMCI_ACT_CREATE &&
++	    d->check_total < FTTR_OMCI_MAX_UNIS + 4U) {
++		unsigned int i = d->check_total++;
++		d->ports[i].inst = r->me_inst;
++		memcpy(d->ports[i].attrs, r->c, sizeof(d->ports[i].attrs));
++	}
++}
++
++static void omci_port_reply(struct fttr_onu *onu, const uint8_t *c)
++{
++	struct fttr_omci_diag *d = &onu->diag;
++	unsigned int i = onu->prov_step;
++
++	if (c[0] == 0U && get16(c + 1) == 0xf000U) {
++		if (!memcmp(c + 3, d->ports[i].attrs, sizeof(d->ports[i].attrs))) {
++			d->check_ok++;
++			return;
++		}
++		d->check_mismatch++;
++	} else if (c[0] == 5U) {
++		d->check_mismatch++; /* unknown instance */
++	} else {
++		d->check_unknown++; /* unsupported, failed attributes or wrong mask */
++	}
++	if (!d->check_inst)
++		d->check_inst = d->ports[i].inst;
++}
++
+ static void omci_prov_reply(struct fttr_ctx *ctx, struct fttr_onu *onu,
+ 			    const struct zx201_omci_frame *f)
+ {
+@@ -904,6 +1013,12 @@
+ 	    ntohs(f->me_class_be) != r.me_class || ntohs(f->me_inst_be) != r.me_inst)
+ 		return;
+ 
++	if (onu->prov_phase == OMCI_PROV_CONFIG && onu->diag.checking) {
++		omci_port_reply(onu, f->content);
++		onu->prov_step++;
++		omci_prov_send(ctx, onu, false);
++		return;
++	}
+ 	fttr_omci_answered(onu, onu->prov_resends);
+ 	if (onu->prov_phase >= OMCI_PROV_OLTG) {
+ 		omci_auth_reply(ctx, onu, f->content, f->msg_type == (0x20U | (r.type & 0x1fU)));
+@@ -919,6 +1034,11 @@
+ 		return;
+ 	case OMCI_PROV_UPLOAD:
+ 		onu->prov_total = get16(&f->content[0]);
++		onu->diag.mib_total = onu->prov_total;
++		if (onu->diag.guard && (!onu->prov_total || onu->prov_total > OMCI_MAX_UPLOAD)) {
++			omci_bad_snapshot(ctx, onu);
++			return;
++		}
+ 		if (onu->prov_total > OMCI_MAX_UPLOAD)
+ 			onu->prov_total = OMCI_MAX_UPLOAD;
+ 		if (!onu->prov_total)
+@@ -928,6 +1048,7 @@
+ 		return;
+ 	case OMCI_PROV_UPLOAD_NEXT:
+ 		omci_prov_learn(onu, f->content);
++		onu->diag.mib_received++;
+ 		if (onu->prov_step + 1U >= onu->prov_total) {
+ 			omci_init_unis_from_mib(ctx, onu);
+ 			omci_prov_enter(ctx, onu, OMCI_PROV_CONFIG);
+@@ -940,6 +1061,7 @@
+ 			omci_zwrt_probe_done(onu, f->content);
+ 			break;
+ 		}
++		omci_note_port(onu, &r, f->content[0]);
+ 		/* 7 = the ME already existed */
+ 		if (f->content[0] != 0U && f->content[0] != 7U) {
+ 			fprintf(stderr, "zte-fttrd: onu=%u rejected ME %u inst 0x%x: result %u%s\n",
+@@ -983,6 +1105,16 @@
+ 			pending = true;
+ 			continue;
+ 		}
++		/* A silent slave leaves all remaining ports unverified. Bound the
++		 * total additional silence to one timeout, without link recovery. */
++		if (o->prov_phase == OMCI_PROV_CONFIG && o->diag.checking) {
++			if (!o->diag.check_inst)
++				o->diag.check_inst = o->diag.ports[o->prov_step].inst;
++			o->diag.check_unknown += o->diag.check_total - o->prov_step;
++			o->prov_step = o->diag.check_total;
++			omci_prov_send(ctx, o, false);
++			continue;
++		}
+ 		if (o->prov_resends < OMCI_RESENDS) {
+ 			uint8_t sent = o->prov_resends;
+ 
+@@ -1000,6 +1132,11 @@
+ 		if (o->prov_phase == OMCI_PROV_UPLOAD || o->prov_phase == OMCI_PROV_UPLOAD_NEXT) {
+ 			fprintf(stderr, "zte-fttrd: onu=%u MIB upload stopped at %u/%u\n",
+ 				o->onu_id, o->prov_step, o->prov_total);
++			if (o->diag.guard) {
++				omci_bad_snapshot(ctx, o);
++				pending |= o->prov_phase != OMCI_PROV_IDLE;
++				continue;
++			}
+ 			omci_init_unis_from_mib(ctx, o);
+ 			omci_prov_enter(ctx, o, OMCI_PROV_CONFIG);
+ 			pending = true;
+@@ -1029,6 +1166,9 @@
+ 		fprintf(stderr, "zte-fttrd: onu=%u SN=%s OMCI timeout in phase %u step %u\n",
+ 			o->onu_id, o->sn, o->prov_phase, o->prov_step);
+ 		/* The run ends here, so its probe will not come */
++		o->diag.failed = true;
++		o->diag.finished = true;
++		o->diag.check_total = 0U;
+ 		if (o->omci_mgmt_vid && o->omci_mgmt_state == FTTR_MGMT_PROBING)
+ 			o->omci_mgmt_state = omci_mgmt_state_settled(o);
+ 		o->prov_phase = OMCI_PROV_IDLE;
+@@ -1331,6 +1471,7 @@
+ /* The ONU left O5 or ranges again: what its probe said goes with it */
+ void omci_olt_onu_forget(struct fttr_onu *onu)
+ {
++	memset(&onu->diag, 0, sizeof(onu->diag));
+ 	onu->omci_zwrt_done = false;
+ 	onu->omci_is_zwrt = false;
+ 	onu->omci_zwrt_caps = 0U;
+--- a/zte-fttrd/src/zte_fttrd.c
++++ b/zte-fttrd/src/zte_fttrd.c
+@@ -290,6 +290,7 @@
+ 	ctx->cfg.drift_limit = FTTR_DRIFT_LIMIT;
+ 	ctx->cfg.drift_interval_ms = FTTR_DRIFT_INTERVAL_MS;
+ 	ctx->cfg.urx_profile = FTTR_URX_AUTO;
++	ctx->cfg.omci_g1612_sn[0] = '\0';
+ 	/* Both read the same chip ID, but were tested with different setups */
+ 	ctx->native_auto = board_is("zte,g7615av5") ? FTTR_NATIVE_STOCK :
+ 			   board_is("zte,g7615v2") ? FTTR_NATIVE_G7615V2 :
+@@ -315,6 +316,9 @@
+ 				const char *v;
+ 				if ((v = uci_lookup_option_string(u, s, "enabled")))
+ 					ctx->cfg.enabled = atoi(v) != 0;
++				if ((v = uci_lookup_option_string(u, s, "omci_g1612_sn")) &&
++				    (strlen(v) == 12 || strlen(v) == 16))
++					snprintf(ctx->cfg.omci_g1612_sn, sizeof(ctx->cfg.omci_g1612_sn), "%s", v);
+ 				if ((v = uci_lookup_option_string(u, s, "auth_mode")))
+ 					ctx->cfg.auto_auth = strcmp(v, "whitelist") != 0;
+ 				if ((v = uci_lookup_option_string(u, s, "hairpin")))
+@@ -590,6 +594,37 @@
+ 	return ubus_send_reply(ctx, req, b.head);
+ }
+ 
++static void fttr_status_omci(struct blob_buf *b, const struct fttr_onu *o)
++{
++	const struct fttr_omci_diag *d = &o->diag;
++	if (!o->online || !d->active)
++		return;
++	void *table = blobmsg_open_table(b, "omci_diag");
++
++	blobmsg_add_u8(b, "guard", d->guard);
++	blobmsg_add_u32(b, "mib_received", d->mib_received);
++	blobmsg_add_u32(b, "mib_total", d->mib_total);
++	blobmsg_add_u8(b, "mib_complete", d->mib_total && d->mib_received == d->mib_total);
++	blobmsg_add_u8(b, "mib_retried", d->mib_retried);
++	blobmsg_add_u32(b, "first_received", d->first_received);
++	blobmsg_add_u32(b, "first_total", d->first_total);
++	blobmsg_add_u8(b, "mib_stopped", d->mib_stopped);
++	blobmsg_add_u32(b, "uni_count", o->omci_uni_cnt);
++	blobmsg_add_u8(b, "veip", o->omci_has_veip);
++	blobmsg_add_u32(b, "rejected", d->rejected);
++	blobmsg_add_u32(b, "reject_me", d->reject_me);
++	blobmsg_add_u32(b, "reject_inst", d->reject_inst);
++	blobmsg_add_u32(b, "reject_result", d->reject_result);
++	blobmsg_add_u32(b, "check_total", d->check_total);
++	blobmsg_add_u32(b, "check_ok", d->check_ok);
++	blobmsg_add_u32(b, "check_mismatch", d->check_mismatch);
++	blobmsg_add_u32(b, "check_unknown", d->check_unknown);
++	blobmsg_add_u32(b, "check_inst", d->check_inst);
++	blobmsg_add_u8(b, "finished", d->finished);
++	blobmsg_add_u8(b, "failed", d->failed);
++	blobmsg_close_table(b, table);
++}
++
+ static int ubus_fttr_status(struct ubus_context *ctx, struct ubus_object *obj,
+ 			    struct ubus_request_data *req, const char *method,
+ 			    struct blob_attr *msg)
+@@ -675,6 +710,7 @@
+ 		blobmsg_add_u8(&b, "blocked", o->blocked);
+ 		blobmsg_add_u8(&b, "whitelisted", o->whitelisted);
+ 		blobmsg_add_string(&b, "state", onu_state_name(o->state));
++		fttr_status_omci(&b, o);
+ 		blobmsg_add_string(&b, "offline_reason", o->online ? "" :
+ 				   o->offline_why == FTTR_OFFLINE_POWER ? "power_off" :
+ 				   o->offline_why == FTTR_OFFLINE_SILENT ? "no_signal" : "");
+--- a/zte-fttrd/src/zte_fttrd.h
++++ b/zte-fttrd/src/zte_fttrd.h
+@@ -495,6 +495,21 @@
+ 	uint32_t down_payload_bytes;
+ };
+ 
++/* One provisioning run. Keep admission, OMCI progress and port checks separate. */
++struct fttr_omci_diag {
++	bool active, guard, mib_retried, mib_stopped, finished, failed;
++	uint16_t mib_received, mib_total, first_received, first_total;
++	uint16_t reject_me, reject_inst, check_inst;
++	uint8_t rejected, reject_result;
++	uint8_t check_total, check_ok, check_mismatch, check_unknown;
++	bool checking;
++	/* Every discovered UNI, one VEIP, unicast and two shared ANI ports. */
++	struct {
++		uint16_t inst;
++		uint8_t attrs[6];
++	} ports[FTTR_OMCI_MAX_UNIS + 4U];
++};
++
+ struct fttr_onu {
+ 	bool present;
+ 	bool online;
+@@ -545,6 +560,7 @@
+ 	uint8_t prov_phase;	/* enum omci_prov_phase */
+ 	uint8_t prov_resends;
+ 	bool prov_failed;	/* a request the service depends on was rejected */
++	struct fttr_omci_diag diag;
+ 	bool mib_counts;	/* the ONU maintains its MIB data sync counter */
+ 	bool mib_check;		/* asked for its data GEM port, because the counter is 0 */
+ 	bool mib_zero_logged;	/* the answer to that is in the log */
+@@ -715,6 +731,7 @@
+ 	uint8_t drift_limit;	/* stock drift_control_limit */
+ 	uint16_t drift_interval_ms;	/* stock drift_control_interval */
+ 	uint8_t urx_profile;	/* enum fttr_urx_profile */
++	char omci_g1612_sn[17];	/* opt in one exact ONU at the next provisioning run */
+ 	uint8_t dba_mode;	/* enum fttr_dba_mode, read at start only */
+ 	/* hw DBA only. 0 = stock: assured 200000 B/s, max 1230 Mb/s */
+ 	uint32_t guaranteed_mbps;
+--- a/zte-fttrd/src/zx201_olt.c
++++ b/zte-fttrd/src/zx201_olt.c
+@@ -3868,7 +3868,7 @@
+ 		 */
+ 		if (o->state == ONU_STATE_O5_OPERATION && !o->prov_phase &&
+ 		    fttr_onu_service_open(ctx, o) &&
+-		    o->prov_tries < FTTR_OMCI_MAX_TRIES &&
++		    !o->diag.mib_stopped && o->prov_tries < FTTR_OMCI_MAX_TRIES &&
+ 		    mono_now - o->provision_mono >=
+ 		    (FTTR_OMCI_RETRY_SEC << (o->prov_tries ? o->prov_tries - 1U : 0U))) {
+ 			(void)omci_olt_provision_onu(ctx, o);

@@ -1,6 +1,6 @@
 # G7615V2 构建与来源
 
-本次构建号为 `2026123003`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
+本次构建号为 `2026123004`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
 
 ## 锁定的源代码
 
@@ -8,13 +8,32 @@
 | --- | --- |
 | iStoreOS | [1face012db](https://github.com/istoreos/istoreos/tree/1face012db45c60465ee7c038e192989dcc06d05) |
 | ZWRT | [357a899b0b](https://github.com/fxfall/ZWRT/tree/357a899b0bf523a15bd54599cfa7c78432c957d7) |
-| OpenONU | [r22 · 233d68ff4c](https://github.com/OpenONU/OpenONU/tree/233d68ff4cac388f5f2771e16e7750dc91735ceb) · 7.4 补丁基础 |
+| OpenONU | [r22 · 233d68ff4c](https://github.com/OpenONU/OpenONU/tree/233d68ff4cac388f5f2771e16e7750dc91735ceb) · 7.4 补丁基础和手动无线控制器源文件 |
 | Linux | [7.4](https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.4.tar.xz) · 镜像和模块版本 `7.4.0`，归档摘要见[锁定配置](config/sources.env) |
 | 软件包与 feeds | [锁定的 feeds](config/feeds.conf)、[构建配置](buildinfo/config.buildinfo)、[镜像包清单](buildinfo/firmware.manifest)及[对应配方、下载文件与校验值](buildinfo/package-inventory.tsv) |
 | OpenClash | [v0.48.002](https://github.com/vernesong/OpenClash/tree/e553e82e01c697aefbe1555261a503f425e00ccd) |
 | Mihomo | [v1.19.36 对应源码](https://github.com/MetaCubeX/mihomo/tree/d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0)及[上游 Release](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36) |
 | QuickStart | [v0.18.0 对应源码](https://github.com/istoreos/quickstart/tree/96006d9c3930715ebae56ac8fdb0c1fc97370a6b) |
 | 网页终端 | [ttyd 1.7.7](https://github.com/tsl0922/ttyd/tree/1.7.7) 和[本项目修改](addons/ttyd/) |
+
+## 2026123004 的 FTTR 改动
+
+[FTTR 构建入口](variants/fttr-g1612/install.sh)在基础光口界面处理和系统配置完成后执行。补丁以 ZWRT 的 zte-fttrd r36 和原版界面 r13 为基线，保留原包版本号。本版以构建号和签名清单区分。新增 zte-meshd、luci-app-zte-mesh、zte-fttr-dhcp-guard、kmod-nft-bridge，镜像包含 348 个包。
+
+- [OMCI 下发与读回](variants/fttr-g1612/omci.patch)记录清单和拒绝结果。单台模式按完整 SN 匹配，上传中断时额外获取一次快照，仍不完整则停止本轮配置。ME47 查询核对桥实例、端口号、终端类型和指针。[设置权限](variants/fttr-g1612/settings/settings.patch)限制可写目标。
+- [可选 ME171](variants/fttr-g1612/veip.patch)检查型号、完整清单、VEIP 和所有业务桥口的回读，排除已知社区从机、已存在的扩展 VLAN 和不明确的响应。满足条件后给桥口 0xa101 创建 0xf001，设置 TPID 0x8100 并下发三种透明规则。执行中途失败可能留下部分配置。关闭选项只影响后续配置。
+- [无线控制器](variants/fttr-g1612/mesh/prepare.py)从锁定的 OpenONU r22 归档选取必要源文件和配方，再应用[控制器修改](variants/fttr-g1612/mesh/controller.patch)。配对需显式选定节点和 LAN AP，窗口 60 秒。地址匹配不能独立认证身份。保留 wpad-basic，漫游取决于兼容节点的上报和终端选择。未实现厂商私有同步和自动漫游控制。
+- [DHCP 防护](variants/fttr-g1612/dhcp/package/files/fttr-dhcp-guard)独立使用 nft bridge，默认关闭。仅在确定所有下游均不应提供 DHCPv4 时启用。使用 `fttr-dhcp-guard status` 检查，`fttr-dhcp-guard on --confirm-fttr0-br-lan` 启用，`fttr-dhcp-guard off` 关闭。不会过滤同一从光猫内部或绕过软件桥的流量。
+
+本版重编的 ARM64 Image 与 2026123003 相比仅两个 GNU 构建标识和三个内置 CPIO 时间戳有差异，共 52 字节。设备树完全相同。保留 XPCS 平台驱动和 427 份内核补丁。以下旧版章节中的摘要及实机记录仅适用于各自版本。
+
+| 内容 | SHA-256 |
+| --- | --- |
+| sysupgrade | `8cafd46cec4fe28557ee3bcffcf24eaa7a0fa2bd27ec73f54f895f82f6c88d7d` |
+| 解压后的 ARM64 Image | `cca83b5d1dd97f669035514992beb1516c8f6ec0e3238d7bdc7c7d5547b4f75d` |
+| DTB | `021276ff250ac52d0aaa1833de84055ee0265ebf11a78eef6877779eed9bfb45` |
+
+已在隔离环境对 2026122902、2026122903、2026122904、2026123001、2026123002、2026123003 的客户端逐一测试签名清单、下载、原生升级预检和定时流程。测试拦截了最终提交，使用模拟 MTD 和 UBI。已撤回的 2026122903 仅用于兼容性测试。未对本版执行设备刷写。
 
 ## 2026123003 的客户端改动
 
@@ -80,7 +99,7 @@ Linux 7.4 将 [XPCS 平台驱动拆分](https://github.com/torvalds/linux/commit
 
 沿用 02 的 ZWRT 补丁 428、737，更新 741，适配 `br_fdb_dst_port()`，内核准备阶段会检查 [12 个驱动文件](variants/plan-b-7.4/driver-sha256sums)。沿用 backports 6.18.67 r2 和 MT7916 固件，mt76 be5ce791 随恢复补丁更新至 r11。无线保留[多播地址计数接口](variants/plan-b-7.4/mac80211-74.patch)和 [WED WCID 参数](variants/plan-b-7.4/mt76-74.patch)。保留 WOE 重排序、软件回退与恢复、动态 A-MSDU（8、2、关闭）、按终端限制发送令牌、轻量 WMM 和省电终端限速。
 
-[离线测试](variants/plan-b-7.4/verify-radio.py)覆盖重排序窗口与超时、聚合状态转换及 1、2、4、12 个模拟终端的调度。已检查 120 个模块的强符号依赖和无线模块引用的 57 个 NPU 接口，详见[构建检查记录](buildinfo/wireless-checks.txt)。这些检查无法测量真实吞吐、漫游和光回传稳定性。
+[离线测试](variants/plan-b-7.4/verify-radio.py)覆盖重排序窗口与超时、聚合状态转换及 1、2、4、12 个模拟终端的调度。已检查 123 个模块的强符号依赖和无线模块引用的 57 个 NPU 接口，详见[构建检查记录](buildinfo/wireless-checks.txt)。这些检查无法测量真实吞吐、漫游和光回传稳定性。
 
 ## FTTR 与网络
 
@@ -138,6 +157,7 @@ git -C work/zwrt fetch --depth=1 origin "$ZWRT_COMMIT"
 git -C work/zwrt checkout --detach "$ZWRT_COMMIT"
 bash scripts/prepare-tree.sh work/istoreos work/zwrt work/tree-sysupgrade sysupgrade
 G7615_OPENCLASH=1 bash scripts/configure-tree.sh work/tree-sysupgrade
+(cd work/tree-sysupgrade && bash ../../variants/fttr-g1612/install.sh)
 bash scripts/build.sh work/tree-sysupgrade 2
 (cd work/tree-sysupgrade && sha256sum -c ../../buildinfo/linux-patches.sha256)
 python3 -B variants/plan-b-7.4/verify-radio.py work/tree-sysupgrade

@@ -1,0 +1,49 @@
+--- a/luci-app-zte-fttr/root/usr/share/rpcd/ucode/luci.zte_fttr
++++ b/luci-app-zte-fttr/root/usr/share/rpcd/ucode/luci.zte_fttr
+@@ -550,7 +550,8 @@
+ 		dual_bob: has_pon_dual_bob(),
+ 		rx_dbm: null,
+ 		tx_dbm: null,
+-		wan_up: false,
++		wan_up: null,
++		ethernet_wan: false,
+ 		wan_proto: '',
+ 		wan_ip: ''
+ 	};
+@@ -591,7 +592,22 @@
+ 		up.state = up.online ? 'O5 (Operation)' : 'O1/LOS';
+ 	}
+ 
+-	const wan_st = bus_call('network.interface.wan', 'status');
++	/* netifd object names are case sensitive. Read only the two WAN
++	 * interfaces. A bound lan1 takes priority, then an active interface. */
++	let wan_st = null;
++	let best = -1;
++	for (let name in [ 'wan', 'WAN' ]) {
++		const st = bus_call('network.interface.' + name, 'status');
++		if (type(st) != 'object' || st.up == null)
++			continue;
++		const wired = st.device == 'lan1' || st.l3_device == 'lan1';
++		const score = (wired ? 2 : 0) + (st.up ? 1 : 0);
++		if (score > best) {
++			wan_st = st;
++			up.ethernet_wan = wired;
++			best = score;
++		}
++	}
+ 	if (type(wan_st) == 'object') {
+ 		up.wan_up = !!wan_st.up;
+ 		up.wan_proto = wan_st.proto || '';
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/panel.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/panel.js
+@@ -365,8 +365,8 @@
+ 		content.push(group([
+ 			fold(view, 'traffic', 'pulse', '链路详情', '', [
+ 				box('op-detail-grid', [
+-					field('主网关 WAN', up.wan_up == null ? '—' : up.wan_up ? '已连接' : '未连接'),
+-					field('上行 PON', up.online == null ? '—' : up.online ? (up.mode || 'PON').toUpperCase() + ' · 在线' : '未连接'),
++					field(up.ethernet_wan ? '电口 WAN · lan1' : '主网关 WAN', up.wan_up == null ? '—' : up.wan_up ? '已连接' : '未连接'),
++					field('上行 PON', up.ethernet_wan && !up.online ? '未连接 · 电口上网可不接' : up.online == null ? '—' : up.online ? (up.mode || 'PON').toUpperCase() + ' · 在线' : '未连接'),
+ 					field('从光猫上行', path.text),
+ 					field('局域网桥接', dp.in_br_lan == null ? '—' : dp.in_br_lan ? 'br-lan' : '未加入 br-lan'),
+ 					field('累计下行', dp.tx_bytes == null ? '—' : api.fmtBytes(dp.tx_bytes)),

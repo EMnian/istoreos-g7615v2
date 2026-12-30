@@ -1,0 +1,133 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Exact ingress port and bridge. No user-supplied text is interpolated into nft.
+set -u
+export LC_ALL=C
+cfg=fttr_dhcp_guard
+table=zte_fttr_dhcp_guard
+lock=/var/lock/fttr-dhcp-guard.lock
+
+warn() { printf '%s\n' "fttr-dhcp-guard: $*" >&2; }
+
+usage() {
+	warn "usage: fttr-dhcp-guard status | apply | stop | on --confirm-fttr0-br-lan | off"
+	warn "on blocks DHCPv4 replies from ALL devices behind fttr0 into br-lan"
+	exit 2
+}
+
+# A table with our name but no matching table-level marker belongs to someone else.
+# Removal uses the inspected handle, so a new table of the same name is untouched.
+inspect() {
+	handle=
+	view=
+	names=$(nft list tables bridge) || return 1
+	printf '%s\n' "$names" | grep -Fxq "table bridge $table" || return 0
+	view=$(nft -a -n list table bridge "$table") || return 1
+	handle=$(printf '%s\n' "$view" | awk '
+		NR == 1 && $0 ~ /^table bridge zte_fttr_dhcp_guard [{] # handle [0-9]+$/ { h=$7 }
+		NR == 2 && $0 ~ /^[[:space:]]+comment "zte-fttr-dhcp-guard:v1"$/ { print h }
+	')
+	case "$handle" in
+		''|*[!0-9]*) warn "foreign or unrecognised bridge table, refusing to change it"; return 1 ;;
+	esac
+}
+
+remove_guard() {
+	[ -n "$handle" ] || return 0
+	nft delete table bridge handle "$handle" || return 1
+	inspect || return 1
+	[ -z "$handle" ] || { warn "table still exists"; return 1; }
+}
+
+install_guard() {
+	if [ -n "$handle" ]; then
+		# Repeated reloads preserve counters. Never append rules to an existing table.
+		printf '%s\n' "$view" | grep -Fq 'comment "fttr-bootreply-v1"' && return 0
+		warn "owned table has no rule marker, stop then apply to rebuild"
+		return 1
+	fi
+	# UDP header is 8 bytes. Check BOOTREPLY at UDP+8, DHCP cookie at UDP+244.
+	# One atomic transaction. An unexpected existing table fails create.
+	nft -f - <<'NFT'
+create table bridge zte_fttr_dhcp_guard { comment "zte-fttr-dhcp-guard:v1"; }
+add chain bridge zte_fttr_dhcp_guard downstream_replies { type filter hook prerouting priority -310; policy accept; }
+add rule bridge zte_fttr_dhcp_guard downstream_replies iifname "fttr0" meta ibrname "br-lan" ether type ip ip protocol udp udp sport 67 udp dport 68 @th,64,8 2 @th,1952,32 0x63825363 counter drop comment "fttr-bootreply-v1"
+NFT
+}
+
+read_mode() {
+	mode=invalid
+	[ "$(uci -q get "$cfg.main")" = guard ] || return 0
+	enabled=$(uci -q get "$cfg.main.enabled") || return 0
+	confirm=$(uci -q get "$cfg.main.confirm") || return 0
+	case "$enabled/$confirm" in
+		1/fttr0-br-lan) mode=on ;;
+		0/*) mode=off ;;
+	esac
+}
+
+save_mode() {
+	[ "$(uci -q get "$cfg.main")" = guard ] || { warn "missing UCI guard section"; return 1; }
+	pending=$(uci -q changes "$cfg") || return 1
+	[ -z "$pending" ] || { warn "pending changes in $cfg, commit or revert them first"; return 1; }
+	if uci -q set "$cfg.main.enabled=$1" && uci -q set "$cfg.main.confirm=$2" && uci -q commit "$cfg"; then
+		return 0
+	fi
+	uci -q revert "$cfg" || warn "check uncommitted changes in $cfg"
+	warn "could not save mode"
+	return 1
+}
+
+case "$#/${1-}/${2-}" in
+	1/status/|1/apply/|1/stop/|1/off/|2/on/--confirm-fttr0-br-lan) ;;
+	*) usage ;;
+esac
+mkdir -p /var/lock || exit 1
+mkdir "$lock" 2>/dev/null || { warn "another operation is running or lock is stale"; exit 1; }
+trap 'rmdir "$lock"' EXIT
+trap 'exit 1' HUP INT TERM
+
+case "$1" in
+	status)
+		read_mode
+		printf 'configured=%s ingress=fttr0 bridge=br-lan\n' "$mode"
+		inspect || exit 1
+		if [ -n "$handle" ]; then
+			printf '%s\n' "$view"
+		else
+			echo 'runtime=off'
+		fi
+		;;
+	apply)
+		read_mode
+		inspect || exit 1
+		case "$mode" in
+			on) install_guard ;;
+			off) remove_guard ;;
+			invalid)
+				remove_guard || exit 1
+				warn "missing or invalid confirmation, guard left off"
+				exit 1 ;;
+		esac
+		;;
+	stop)
+		inspect && remove_guard
+		;;
+	on)
+		inspect || exit 1
+		install_guard || exit 1
+		if ! save_mode 1 fttr0-br-lan; then
+			if [ -z "$handle" ]; then
+				inspect && remove_guard || warn "check live rule after failed rollback"
+			fi
+			exit 1
+		fi
+		;;
+	off)
+		# Try both operations, even when storage or the running firewall is unavailable.
+		rc=0
+		save_mode 0 off || { warn "boot configuration unchanged"; rc=1; }
+		inspect && remove_guard || { warn "check runtime rule"; rc=1; }
+		exit "$rc"
+		;;
+esac
