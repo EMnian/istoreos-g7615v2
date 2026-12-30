@@ -1,6 +1,6 @@
 # G7615V2 构建与来源
 
-本次构建号为 `2026123007`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
+本次构建号为 `2026123008`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
 
 ## 锁定的源代码
 
@@ -16,24 +16,25 @@
 | QuickStart | [v0.18.0 对应源码](https://github.com/istoreos/quickstart/tree/96006d9c3930715ebae56ac8fdb0c1fc97370a6b) |
 | 网页终端 | [ttyd 1.7.7](https://github.com/tsl0922/ttyd/tree/1.7.7) 和[本项目修改](addons/ttyd/) |
 
-## 2026123007 的 FTTR 与 PON 改动
+## 2026123008 的 FTTR 与 PON 改动
 
-[安装脚本](variants/fttr-g1612/install.sh)在光口界面准备和系统配置之后运行。[组装脚本](variants/fttr-g1612/prepare-all.py)校验输入，应用补丁并写入本地资源。构建时使用 umask 022，保证 uHTTPd 能提供静态文件。6 个相关软件包的 77 个输入文件可按[校验清单](buildinfo/fttr-packages.sha256)核对。
+[组装脚本](variants/fttr-g1612/prepare-all.py)按锁定版本生成软件包。[构建脚本](scripts/configure-tree.sh)调用[缓存版本工具](scripts/luci_cache.py)，给 FTTR、无线管理和 PON 的 LuCI 资源版本附加构建号，保留其他页面原有的资源版本。
 
-| 软件包 | 版本 | 改动 |
+| 软件包 | 本版 | 改动 |
 | --- | --- | --- |
-| luci-app-zte-fttr | 1.0.0-r16 | [组网设置](variants/fttr-g1612/service-ui/layout.patch)单列排列，常用开关默认显示。拓扑使用内嵌的[主光猫](variants/fttr-g1612/service-ui/devices/g7615v2.webp)和[通用从光猫](variants/fttr-g1612/service-ui/devices/satellite.webp)示意图。 |
-| luci-app-zte-mesh | 3.0.0-r8 | [无线管理](variants/fttr-g1612/mesh/packages/luci-app-zte-mesh/htdocs/luci-static/resources/view/zte-mesh/controller.js)并入组网设置，保留旧地址跳转和原有权限。两个频段各占一行。 |
-| luci-app-zte-pon | 3.0.0-r45 | [光口接入](variants/fttr-g1612/service-ui/pon-layout.patch)调整状态和设置布局，常用配置直接可见。 |
-| zte-fttr-dhcp-guard | 1.0.0-r4 | [地址诊断](variants/fttr-g1612/dhcp/package/files/dhcp.js)优化租约核对界面，网桥统计和应答过滤逻辑保持不变。 |
+| luci-app-zte-fttr | 1.0.0-r17 | [组网概览与诊断](variants/fttr-g1612/service-ui/layout.patch)展示所选房间的上下行光路、从猫列表、网口状态和近期事件 |
+| luci-app-zte-pon | 3.0.0-r46 | [光口接入](variants/fttr-g1612/service-ui/pon-layout.patch)与 FTTR 使用一致的内容宽度、间距和窄屏布局 |
+| zte-fttr-dhcp-guard | 1.0.0-r5 | [地址诊断](variants/fttr-g1612/dhcp/package/files/dhcp.js)调整显示布局，保留原有 DHCP 服务和过滤规则 |
 
-[版本比对](variants/fttr-g1612/verify-candidate.py)确认 348 个软件包中只有以上 4 个版本发生变化。与 2026123006 相比，FIT、ARM64 Image、设备树、全部内核模块、默认配置、升级程序和服务均一致。保留 427 份内核补丁。根文件系统的内容变化限于 LuCI 资源、构建号和 APK 元数据。
+[版本比对](variants/fttr-g1612/verify-candidate.py)核对了 348 个软件包。与 2026123007 相比，只有上表 3 个包的版本变化。FIT、ARM64 Image、设备树、内核模块、默认配置、升级程序和服务保持一致。保留 427 份内核补丁。根文件系统内容变化限于 7 个网页资源、LuCI 视图模板、构建号和 APK 元数据。
 
-在 9 个旧版 ARM64 客户端的隔离副本上测试原生预检、手动和定时 OTA。使用模拟分区，拦截最终写入。另在[隔离网桥](variants/fttr-g1612/dhcp/test-netns.sh)核对 DHCP 统计与过滤，通过[网页资源检查](variants/fttr-g1612/service-ui/verify-assets.py)、[回环测试](variants/fttr-g1612/service-ui/test-arm64-web.sh)和浏览器模拟数据测试。尚未在实机上刷写本版。
+从最终镜像提取网页资源，在 [Argon 主题测试](variants/fttr-g1612/service-ui/test-argon.mjs)中核对不同窗口宽度、深浅色和多种从猫状态。82 张截图与同一批模拟数据下的预览逐字节相同。[浏览器测试](variants/fttr-g1612/service-ui/test-optics-ui.mjs)覆盖从 3007 缓存进入 3008 的情况。另在[隔离网桥](variants/fttr-g1612/dhcp/test-netns.sh)核对 DHCP 统计与过滤，使用[回环测试](variants/fttr-g1612/service-ui/test-arm64-web.sh)核对 HTTP 资源。
+
+对 10 个旧版 ARM64 客户端的隔离副本执行原生预检、手动和定时 OTA 测试。使用模拟分区并拦截最终写入。尚未在实机上刷写本版。
 
 | 内容 | SHA-256 |
 | --- | --- |
-| sysupgrade | `b97ffdf11f39ee9b964e7e0b5ed39c4e3d5be30e5344dc70ee25445d60afc19e` |
+| sysupgrade | `8b095b7559e7f05052d63b2e66d682e1ced023768ee0403169fa64838a95f332` |
 | 解压后的 ARM64 Image | `cca83b5d1dd97f669035514992beb1516c8f6ec0e3238d7bdc7c7d5547b4f75d` |
 | DTB | `021276ff250ac52d0aaa1833de84055ee0265ebf11a78eef6877779eed9bfb45` |
 

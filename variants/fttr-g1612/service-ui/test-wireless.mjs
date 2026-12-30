@@ -252,12 +252,12 @@ try {
         assert.deepEqual(counts,expected);
         assert.equal(await evaluate('document.querySelectorAll(".fttr-address details .fd-stats").length'),0);
     }
-    async function centered(dark) {
+    async function checkColumn(dark) {
         await size(1440);
         await check('dhcp-wide',1440);
         await counters(['8','6','2']);
         const boxes=await evaluate('["#tabmenu",".fttr-address"].map(q=>{const b=document.querySelector(q).getBoundingClientRect();return [Math.round(b.x),Math.round(b.width)]})');
-        assert.deepEqual(boxes,[[120,1200],[120,1200]]);
+        assert.deepEqual(boxes,[[36,1368],[36,1368]]);
         const colors=await evaluate('Array.from(document.querySelectorAll(".fd-tools button")).map(e=>[getComputedStyle(e).color,getComputedStyle(e).backgroundColor])');
         assert.deepEqual(colors[0],['rgb(255, 255, 255)','rgb(76, 91, 230)']);
         assert.equal(colors[1][0],dark?'rgb(236, 241, 254)':'rgb(32, 44, 69)');
@@ -267,7 +267,7 @@ try {
         await page(name);
         assert.equal(await evaluate('document.querySelector("#view details")?.open'),false);
         assert.equal(await evaluate(visible(name==='dhcp'?'开启过滤':'建议切换')),false);
-        if(name==='dhcp') await centered(false);
+        if(name==='dhcp') await checkColumn(false);
         for (const mode of ['','-advanced']) {
             if(mode) await advanced();
             for (const w of [1096,390,320,768,610,855,1280]) {
@@ -281,7 +281,7 @@ try {
         }
         await page(name,390,'normal',true);
         await check(name+'-dark',390);await shot(name+'-390-dark');
-        if(name==='dhcp') { await centered(true); await size(390); }
+        if(name==='dhcp') { await checkColumn(true); await size(390); }
         await advanced();await shot(name+'-advanced-390-dark');
         await page(name,390,'off');await check(name+'-off',390);await shot(name+'-off-390');
         await page(name,390,'readonly');await advanced();
@@ -362,7 +362,7 @@ try {
     await button('停止并清零'); await until(query('开始排查'));
     assert.equal(await evaluate('document.querySelectorAll("#view select").length'),0);
     await counters([]);
-    console.log('PASS light/dark 1200px centered DHCP view and tabs, visible counters and collapsed guard.');
+    console.log('PASS light/dark full-width DHCP view and tabs, visible counters and collapsed guard.');
     console.log('PASS per-device DHCP lease comparison, manual lookup, read-only and unavailable RPC.');
     assert.deepEqual(writes.map(([m,a])=>[m,a.action,a.confirm]),[['change','start',false],['change','protect',true],['change','release',true],['change','stop',false]]);
     console.log('PASS DHCP diagnostics, advanced guard controls and 4 simulated RPCs, cancelled confirmations send nothing.');

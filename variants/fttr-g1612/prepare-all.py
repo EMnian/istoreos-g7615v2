@@ -21,7 +21,7 @@ def apply(tree, patch, sums):
 
 
 def embed_devices(stage):
-    # Keep the installed paths unchanged for in-place 3006 preview and rollback.
+    # Embed both thumbnails in the stylesheet so they can be updated together.
     sheet = stage / 'luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/zte-fttr.css'
     css = sheet.read_text()
     for name in ('g7615v2.webp', 'satellite.webp'):
@@ -60,8 +60,8 @@ def install(dest, archive):
         apply(stage, 'service-ui/layout.patch', 'service-ui/layout.sha256')
         embed_devices(stage)
         apply(stage, 'service-ui/pon-layout.patch', 'service-ui/pon-layout.sha256')
-        for name, old, release in [('zte-fttrd', 36, 38), ('luci-app-zte-fttr', 13, 16),
-                                   ('luci-app-zte-pon', 44, 45)]:
+        for name, old, release in [('zte-fttrd', 36, 38), ('luci-app-zte-fttr', 13, 17),
+                                   ('luci-app-zte-pon', 44, 46)]:
             path = stage/name/'Makefile'
             src = path.read_text()
             key = f'PKG_RELEASE:={old}\n'

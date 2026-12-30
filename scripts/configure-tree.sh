@@ -59,6 +59,9 @@ if enabled:
 elif output.exists():
     output.unlink()
 QUICKSTART
+# LuCI derives every required module URL from the script URL in the header.
+# Keep the normal package timestamp, but distinguish reproducible OTA images.
+python3 -B "$project/scripts/luci_cache.py" "$PWD" "$project/config/openclash.env" "$flavor"
 if [[ $flavor = 1 ]]; then
     ./scripts/feeds install ruby ruby-yaml unzip ttyd
     bash "$project/scripts/prepare-terminal.sh" "$PWD"

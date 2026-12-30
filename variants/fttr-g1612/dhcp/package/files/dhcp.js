@@ -11,7 +11,7 @@ var readLeases = rpc.declare({ object: 'luci-rpc', method: 'getDHCPLeases', para
 // styles in the view so no shared theme or additional stylesheet is required.
 var layout = [
 	'body[data-page="admin-network-zte-fttr-dhcp"] #tabmenu, #view .fttr-address {',
-	'  width:100%; max-width:1200px; margin-inline:auto; min-width:0; box-sizing:border-box;',
+	'  width:100%; max-width:none; min-width:0; box-sizing:border-box;',
 	'}',
 	'#view .fttr-address {',
 	'  --fd-paper:#fff; --fd-soft:#f4f6fc; --fd-line:#e2e7f1; --fd-ink:#202c45; --fd-note:#586881;',
@@ -55,6 +55,12 @@ var layout = [
 	'#view .fttr-address .fd-tools button:first-of-type {background-color:var(--fd-accent)!important; color:white!important; border-color:var(--fd-accent)!important}',
 	'#view .fttr-address button:enabled:hover {filter:brightness(.93)}',
 	'#view .fttr-address :focus-visible {outline:2px solid var(--fd-info); outline-offset:2px}',
+	'body[data-page="admin-network-zte-fttr-dhcp"] #view {container-type:inline-size}',
+	'@container(min-width:1120px) {',
+	'  #view .fttr-address:has(.fd-stats) {grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}',
+	'  #view .fttr-address > :is(h2,details) {grid-column:1/-1}',
+	'  #view .fttr-address .fd-fields :is(input,select) {flex:1 1 215px}',
+	'}',
 	'@media(max-width:640px) {',
 	'  body[data-page="admin-network-zte-fttr-dhcp"] #tabmenu .tabs {display:grid; grid-template-columns:repeat(auto-fit,minmax(66px,1fr)); padding-inline:4px}',
 	'  body[data-page="admin-network-zte-fttr-dhcp"] #tabmenu .tabs li {text-align:center; font-size:13px}',

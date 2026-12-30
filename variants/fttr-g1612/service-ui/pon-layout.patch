@@ -47,7 +47,7 @@
  
  var CSS_ID = 'zpon-stylesheet-v3-r12';
 -var CSS_HREF = L.resource('zte-pon/zte-pon.css') + '?v=optics-20261230.1';
-+var CSS_HREF = L.resource('zte-pon/zte-pon.css') + '?v=pon-20261230.2';
++var CSS_HREF = L.resource('zte-pon/zte-pon.css') + '?v=pon-20261230.3';
  
  var MGR_RPC_METHODS = {
  	'status-json': 'status_json',
@@ -178,7 +178,7 @@
  			fold(view, 'regs', 'chip', '硬件寄存器', '', cards.regs)
 --- a/luci-app-zte-pon/htdocs/luci-static/resources/zte-pon/zte-pon.css
 +++ b/luci-app-zte-pon/htdocs/luci-static/resources/zte-pon/zte-pon.css
-@@ -1750,3 +1750,141 @@
+@@ -1750,3 +1750,155 @@
  .optics .op-form .cbi-value-field .control-group { display: flex; align-items: center; gap: 6px; }
  .optics .op-form .cbi-value-field .control-group .cbi-button { border-radius: 8px; margin: 0; }
  .optics .op-summary { padding-right: 3px; }
@@ -188,9 +188,8 @@
 +body[data-page^="admin-network-zte-pon-"] #view > .cbi-page-actions,
 +.zpon-root {
 +	width: 100%;
-+	max-width: 1200px;
++	max-width: none;
 +	min-width: 0;
-+	margin-inline: auto;
 +	box-sizing: border-box;
 +}
 +.optics:is(.op-pon,.op-config,.op-diagnostics) {
@@ -319,4 +318,19 @@
 +}
 +@container (max-width: 530px) {
 +	.optics.op-pon .op-pon-rows tr { grid-template-columns: repeat(2,minmax(0,1fr)); }
++}
++
++/* Breakpoints follow the space left after the iStoreOS menu. */
++.zpon-root { container-type: inline-size; }
++@container (min-width: 1100px) {
++	.optics .op-form .cbi-value { grid-template-columns: minmax(204px,23%) minmax(0,1fr); }
++	.optics .op-form .cbi-value-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
++	.optics .op-form .cbi-value-field > div:first-child { flex: 0 1 380px; min-width: 0; }
++	.optics .op-form .cbi-value-field > .cbi-value-description { flex: 1 1 310px; margin-top: 0; }
++}
++@container (min-width: 1350px) {
++	.optics .op-pon-layout { grid-template-columns: minmax(0,1fr) minmax(320px,27%); }
++	.optics .op-pon-facts .op-field { padding-block: 13px; }
++	.optics.op-diagnostics { grid-template-columns: minmax(0,1.55fr) minmax(420px,1fr); align-items: start; }
++	.optics.op-diagnostics :is(.op-notice,.op-export) { grid-column: 1/-1; }
 +}

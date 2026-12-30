@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Compare a local 3007 build to the pinned 3006 artifact, without flashing."""
+"""Compare UI-only builds to their pinned predecessor, without flashing."""
 import csv
 import gzip
 import hashlib
@@ -14,23 +14,32 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / 'scripts'))
 from fit_image import check_g7615_xpcs, fit_payload, read_fdt, require
 
-CHANGES = {
-    'luci-app-zte-fttr': '1.0.0-r16', 'luci-app-zte-pon': '3.0.0-r45',
-    'luci-app-zte-mesh': '3.0.0-r8', 'zte-fttr-dhcp-guard': '1.0.0-r4',
+from luci_cache import build_number
+
+BASELINES = {
+    '2026123006': (
+        '363c52cdf4ccfc34a3b53af513b2404187eb80bed9407324ecd62221a8e2dfcb',
+        '2026123007',
+        {'luci-app-zte-fttr': '1.0.0-r16', 'luci-app-zte-pon': '3.0.0-r45',
+         'luci-app-zte-mesh': '3.0.0-r8', 'zte-fttr-dhcp-guard': '1.0.0-r4'}),
+    '2026123007': (
+        'b97ffdf11f39ee9b964e7e0b5ed39c4e3d5be30e5344dc70ee25445d60afc19e',
+        '2026123008',
+        {'luci-app-zte-fttr': '1.0.0-r17', 'luci-app-zte-pon': '3.0.0-r46',
+         'zte-fttr-dhcp-guard': '1.0.0-r5'}),
 }
-REFERENCE = '363c52cdf4ccfc34a3b53af513b2404187eb80bed9407324ecd62221a8e2dfcb'
 
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def inspect(folder, previous=False):
+def inspect(folder, reference=None):
     image, = folder.glob('*-sysupgrade.bin')
     manifest, = folder.glob('*.manifest')
     sha = digest(image.read_bytes())
-    if previous:
-        require(sha == REFERENCE, 'Unexpected reference image')
+    if reference is not None:
+        require(sha == reference, 'Unexpected reference image')
     report = json.loads((folder / 'profiles.json').read_text())
     profile = report['profiles']['zte_g7615v2']
     entry, = profile.pop('images')
@@ -54,20 +63,23 @@ def inspect(folder, previous=False):
 
 
 def verify(previous, candidate):
-    ref, old = inspect(previous, True)
+    pins = (previous / 'openclash.env').read_text()
+    build = build_number(pins)
+    require(build in BASELINES, 'Unexpected reference build')
+    reference, target, changes = BASELINES[build]
+    ref, old = inspect(previous, reference)
     new, installed = inspect(candidate)
     require(ref == new, 'Kernel, DTB, profile or fwtool metadata changed')
     require(set(old) == set(installed), 'Package set differs')
     diff = {p: v for p, v in installed.items() if old[p] != v}
-    require(diff == CHANGES, 'Unexpected package differences: ' + repr(diff))
+    require(diff == changes, 'Unexpected package differences: ' + repr(diff))
     for name in sorted(diff):
         print(name, old[name], '->', installed[name])
     for name in ('openwrt.config', 'kernel.config', 'ota-release.pub', 'sources.env',
                  'config.buildinfo', 'version.buildinfo', 'feeds.buildinfo','expected.sha256'):
         require((candidate / name).read_bytes() == (previous / name).read_bytes(),
                 'Changed build input: ' + name)
-    pins = (previous / 'openclash.env').read_text()
-    expected = pins.replace('G7615V2_BUILD=2026123006', 'G7615V2_BUILD=2026123007')
+    expected = pins.replace('G7615V2_BUILD=' + build, 'G7615V2_BUILD=' + target)
     require(pins != expected and (candidate / 'openclash.env').read_text() == expected,
             'Add-on pins or build number mismatch')
     with (candidate / 'package-inventory.tsv').open() as f:
@@ -76,10 +88,10 @@ def verify(previous, candidate):
                 {r['image_package']:r['installed_version'] for r in rows} == installed,
                 'Inventory mismatch')
     print('PASS: unchanged ARM64 kernel, XPCS, DTB, layout, profile, feed pins, key and package selection.')
-    print('PASS:', len(installed), 'packages, exactly four FTTR, Mesh, DHCP and PON UI package version changes.')
+    print('PASS:', len(installed), 'packages,', len(diff), 'expected UI package changes.')
 
 
 if __name__ == '__main__':
     if len(sys.argv) != 3:
-        sys.exit('usage: verify-candidate.py <3006 artifact dir> <3007 artifact dir>')
+        sys.exit('usage: verify-candidate.py <previous artifact dir> <candidate artifact dir>')
     verify(*map(Path, sys.argv[1:]))

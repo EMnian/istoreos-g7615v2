@@ -14,6 +14,7 @@ import zlib
 from pathlib import Path
 
 from fit_image import check_g7615_xpcs, check_kernel, children, fit_payload, read_fdt, require
+from luci_cache import LAST_UNVERSIONED, VIEW, build_number, check_view
 from release_packages import check_packages
 
 BOARD = "zte_g7615v2"
@@ -121,6 +122,10 @@ def check_rootfs(payload, unsquashfs, addons):
         if addons:
             pins = (PROJECT / "config/openclash.env").read_bytes()
             require(content("usr/libexec/g7615v2/openclash.env") == pins, "Unexpected add-on pins")
+            build = build_number(pins.decode())
+            if build > LAST_UNVERSIONED:
+                check_view(content(VIEW).decode(), build)
+                print("Verified FTTR and PON LuCI cache version", build)
             trusted_key = (PROJECT / "config/ota-release.pub").read_bytes()
             require(content("usr/libexec/g7615v2/ota-release.pub") == trusted_key
                     and len(trusted_key.splitlines()) == 2
