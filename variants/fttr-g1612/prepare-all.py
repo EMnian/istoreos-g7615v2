@@ -69,6 +69,7 @@ def install(dest, archive):
                 raise ValueError('Unexpected package baseline: ' + name)
             path.write_text(src.replace(key, f'PKG_RELEASE:={release}\n'))
         apply(stage, 'service-ui/forget.patch', 'service-ui/forget.sha256')
+        apply(stage, 'omci-send.patch', 'omci-send.sha256')
         for subdir, args in [('mesh',[archive]),('dhcp',[])]:
             subprocess.run([sys.executable,'-B',str(HERE/subdir/'prepare.py'),str(stage),*args], check=True)
         for name in orig:

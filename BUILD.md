@@ -1,6 +1,6 @@
 # G7615V2 构建与来源
 
-本次构建号为 `2026123101`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
+本次构建号为 `2026123102`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
 
 ## 锁定的源代码
 
@@ -13,9 +13,25 @@
 | 软件包与 feeds | [锁定的 feeds](config/feeds.conf)、[构建配置](buildinfo/config.buildinfo)、[镜像包清单](buildinfo/firmware.manifest)及[对应配方、下载文件与校验值](buildinfo/package-inventory.tsv) |
 | OpenClash | [v0.48.002](https://github.com/vernesong/OpenClash/tree/e553e82e01c697aefbe1555261a503f425e00ccd) |
 | Mihomo | [v1.19.36 对应源码](https://github.com/MetaCubeX/mihomo/tree/d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0)及[上游 Release](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36) |
-| QuickStart | [0.18.1 对应源码](https://github.com/istoreos/quickstart/tree/f8781d24a1be6735d28fcc2c010151ee6fe57b5a)、[构建配方及归档生成脚本](variants/quickstart-0.18.1/)、[MIT 许可](notices/QuickStart-MIT) |
+| QuickStart | [0.19.4 源码](https://github.com/istoreos/quickstart/tree/9d9c0b799fe2ab4cf25b089947d8fa49cdb12ea9)、[上游归档](https://github.com/istoreos/quickstart/releases/tag/v0.19.4)、[后端配方](https://github.com/linkease/nas-packages/blob/1e53acb0dcabb64f820022bd33ae4b002c2f783c/network/services/quickstart/Makefile)、[LuCI 配方](https://github.com/linkease/nas-packages-luci/tree/bea57739e0943da2441cc7afb2b5ab1ad42257eb/luci/luci-app-quickstart)、[MIT 许可](notices/QuickStart-MIT) |
 | ucode | [b885dd0f](https://github.com/jow-/ucode/tree/b885dd0fe1e974551fb1233ca5f3aa74d80b74d9)，合入 [ZWRT c9490ad3](https://github.com/fxfall/ZWRT/commit/c9490ad367f407a55de41030f2a29d3936d25c07) 的 [r6 补丁与配方](variants/ucode-r6/) |
 | 网页终端 | [ttyd 1.7.7](https://github.com/tsl0922/ttyd/tree/1.7.7) 和[本项目修改](addons/ttyd/) |
+
+## 2026123102 改动与验证
+
+首页「网络流量 → 测速」由路由器执行国内公网测速。QuickStart 前后端更新至 0.19.4-r1。构建时核对后端 ARM64 程序和前端资源，首页模板引入本项目的[测速窗口](addons/quickstart/wan-speedtest.htm)。实现和流量限制见[首页测速](#首页测速)。
+
+[FTTR 补丁](variants/fttr-g1612/omci-send.patch)适配 [ZWRT 4304a4b6](https://github.com/fxfall/ZWRT/commit/4304a4b6c8844bfe64fecde65e15421a2b2c5129) 的本地发送失败处理。`zte-fttrd` 更新至 1.0.0-r40，`luci-app-zte-fttr` 更新至 1.0.0-r19。未成功发出的 OMCI 请求不计入从猫的丢包和超时统计。界面将本地配置发送失败单独显示。轮询、业务下发、配置和 LOID 发送异常均有模拟测试。
+
+与 3101 对比，348 个包中仅 6 个版本变化。完整 FIT、内核模块、默认网络配置和升级脚本相同。隔离 ARM64 验证覆盖电口 WAN、FTTR 桥接、上行 PON 关闭、离线设备移除和服务重启。通过 31 项升级回归和 12 个旧版客户端的签名、手动及定时预检。所有升级测试拦截了实际写入。
+
+[回环测试](tests/test-wan-speed.py)在 ASan 和 UBSan 下核对计量、部分失败、取消和路由选择。[LuCI 集成测试](tests/test-wan-luci.sh)在镜像用户空间使用真实登录会话、模拟 WAN 和[回环节点](tests/wan-speed-fixture.h)，覆盖重复点击、停止和无外网场景。回环测试结果不能代表家庭宽带速度。限量公网验证通过系统分流连通南京电信，未在 G7615V2 实机测试满速或刷写。
+
+| 内容 | SHA-256 |
+| --- | --- |
+| sysupgrade，56,381,750 字节 | `672c2855522537e44b1d06e25237fccaa30a5aaf4a1cc3c42e49125e0c6a8c2c` |
+| 内核 FIT | `355d29b21ffa63abc22facf1162b0b9a6e76577228b5718a025f43009942fcaa` |
+| quickstart-binary-0.19.4.tar.gz | `9b3d55a158bcd5efa0da3f4584d8023cbfff18d64dfd40fb0320f9c81be90705` |
 
 ## 2026123101 改动与验证
 
@@ -139,7 +155,11 @@ Linux 7.4 将 [XPCS 平台驱动拆分](https://github.com/torvalds/linux/commit
 
 ## 首页测速
 
-构建脚本从锁定版本的 QuickStart 模板生成一份页面副本，加入[测速按钮处理代码](addons/quickstart/ustc-speedtest.htm)。只在点击网络流量卡片的测速按钮时打开[中科大测速站](https://test.ustc.edu.cn/)。不预加载外站，不传递管理页来源地址，其他应用入口保持原样。
+构建脚本从锁定版本的 QuickStart 模板生成页面副本，加入[首页测速窗口](addons/quickstart/wan-speedtest.htm)。[LuCI 控制器](addons/g7615v2-openclash/files/usr/lib/lua/luci/controller/g7615speed.lua)仅允许管理员通过带会话令牌的 POST 启动、查看和停止测速。设备名来自 netifd 的 `network.interface.wan`。页面不能提交测速地址或网口。
+
+[测速程序](addons/g7615v2-openclash/src/wan-speed.c)由目标工具链编译，复用固件的 libcurl。程序使用[国内测速节点清单](https://github.com/spiritLHLS/speedtest.cn-CN-ID/blob/main/CN.csv)中的固定 IPv4 HTTP 节点。优先绑定 WAN 接口，拒绝重定向、回环和局域网目标。没有可用的直连节点且 DNS 返回 [Mihomo 默认虚拟地址段](https://wiki.metacubex.one/config/dns/)时，按系统分流规则重试同一组节点中解析到该地址段的节点。页面标明「系统分流」。不会修改代理规则或切换线路。
+
+连接预热后取三次 HTTP 首字节延迟的中位数。下载只统计长度和类型符合预期的完整数据块，上传只统计节点已确认字节数的本地生成数据。四个连接共用同一计时窗口，结果单位为十进制 Mbps。单次下载窗口 6 秒、上传窗口 5 秒，测试数据上限分别为 768 MiB 和 256 MiB，另有协议开销。两次启动至少间隔 15 秒。仅在运行目录保存最新任务状态，未添加守护进程、开机任务或防火墙规则。
 
 ## 本版升级检查
 
@@ -163,7 +183,7 @@ Linux 7.4 将 [XPCS 平台驱动拆分](https://github.com/torvalds/linux/commit
 
 ## 构建
 
-先按 [QuickStart 构建说明](variants/quickstart-0.18.1/README.md)生成输入目录 `work/quickstart-inputs`。生成器核对 40 个前端文件、后端 ELF 和打包归档的固定 SHA-256。
+QuickStart 使用 [feeds.conf](config/feeds.conf) 指定的前后端配方，由构建系统下载并核对 0.19.4 归档。旧版 0.18.1 目录仅用于复现历史版本。
 
 在区分大小写的 Linux 文件系统上使用普通用户，准备 OpenWrt 编译依赖、Git、curl、Python 3.10 或更新版本及 squashfs-tools。无线检查还使用 GNU binutils、kmod、支持 ASan 和 UBSan 的 C 编译器。本次使用 ARM64 Linux。
 
@@ -189,7 +209,6 @@ git -C work/zwrt checkout --detach "$ZWRT_COMMIT"
 bash scripts/prepare-tree.sh work/istoreos work/zwrt work/tree-sysupgrade sysupgrade
 G7615_OPENCLASH=1 bash scripts/configure-tree.sh work/tree-sysupgrade
 mkdir -p work/tree-sysupgrade/dl
-bash work/quickstart-inputs/apply.sh work/tree-sysupgrade
 python3 -B variants/ucode-r6/apply.py work/tree-sysupgrade
 G7615_OFFLINE_FEEDS=1 G7615_OPENCLASH=1 bash scripts/configure-tree.sh work/tree-sysupgrade
 (cd work/tree-sysupgrade && bash ../../variants/fttr-g1612/install.sh)
@@ -201,7 +220,7 @@ k=work/tree-sysupgrade/build_dir/target-aarch64_cortex-a53_musl/linux-zte_zx2791
 python3 -B variants/plan-b-7.4/verify-datapath.py "$k/linux-7.4" "$k/mt76-2026.09.01~be5ce791"
 ~~~
 
-输出目录为 `work/tree-sysupgrade/bin/targets/zte/zx279133/`。构建过程会从上游获取[锁定的软件包和组件](config/openclash.env)。实际软件包来源及摘要见上表。官方候选在 3008 已锁定的构建树中编译更新包并复用 3008 的 FIT。按上述步骤独立编译时，主机环境、时间戳和本地生成的签名材料可能使二进制摘要不同。
+输出目录为 `work/tree-sysupgrade/bin/targets/zte/zx279133/`。构建过程会从上游获取[锁定的软件包和组件](config/openclash.env)。实际软件包来源及摘要见上表。本次发布在隔离的构建树中编译更新包并复用 3101 的 FIT。按上述步骤独立编译时，主机环境、时间戳和本地生成的签名材料可能使二进制摘要不同。
 
 ## 许可和第三方资料
 

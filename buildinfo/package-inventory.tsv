@@ -18,7 +18,7 @@ e2fsprogs	1.47.3-r1	e2fsprogs	exact	package/utils/e2fsprogs/Makefile	GPL-2.0	NOT
 firewall4	2025.03.17~b6e51575-r3	firewall4	exact	package/network/config/firewall4/Makefile	ISC		firewall4-2025.03.17~b6e51575.tar.zst	fb563b493411922a8fbddf6a5a6766cffa47f87621e056b8dcf38309091835eb
 fstools	2026.05.23~16718b6e-r1	fstools	exact	package/system/fstools/Makefile	GPL-2.0		fstools-2026.05.23~16718b6e.tar.zst	c266c906cc40b0422f1e74e0118f68bb123c04233dfbf4689847eba74abec4eb
 fwtool	2025.10.03~04cd252e-r1	fwtool	exact	package/system/fwtool/Makefile	GPL-2.0		fwtool-2025.10.03~04cd252e.tar.zst	d0c72a6326aa5a5ee8360b0727075643aec63febc4849ab8f13aed315115d7ab
-g7615v2-openclash	1.19.36-r2	g7615v2-openclash	exact	package/g7615v2-addons/g7615v2-openclash/Makefile	GPL-3.0-only		mihomo-linux-arm64-v1.19.36.gz	8ded8c0519e8c10cecdc0e41f1317e798c47947f7337c91a562600ab3ce60925
+g7615v2-openclash	1.19.36-r3	g7615v2-openclash	exact	package/g7615v2-addons/g7615v2-openclash/Makefile	GPL-3.0-only		mihomo-linux-arm64-v1.19.36.gz	8ded8c0519e8c10cecdc0e41f1317e798c47947f7337c91a562600ab3ce60925
 getrandom	2025.10.30~6f78fa49-r1	getrandom	exact	package/system/ubox/Makefile	GPL-2.0		ubox-2025.10.30~6f78fa49.tar.zst	41c28d9152cdf2998a4d867827655548f823de9de522a113a45ed1efef97d3ae
 hostapd-common	2025.08.26~ca266cc2-r11	hostapd-common	exact	package/network/services/hostapd/Makefile	BSD-3-Clause		hostapd-2025.08.26~ca266cc2.tar.zst	59ac677093f524ff98588abd9f33805a336a6e929d6814222f0d784c854f2343
 ip-full	6.18.0-r2	ip-full	exact	package/network/utils/iproute2/Makefile	GPL-2.0		iproute2-6.18.0.tar.xz	6ba520e1975e4c50dc931eeae91ea37c198b8a173744885f8895b84325f9d456
@@ -203,9 +203,9 @@ luci	26.356.49588~826749d	luci	exact	package/feeds/luci/luci/Makefile	Apache-2.0
 luci-app-firewall	26.356.49588~826749d	luci-app-firewall	exact	package/feeds/luci/luci-app-firewall/Makefile	Apache-2.0			
 luci-app-openclash	0.48.002	luci-app-openclash	exact	package/g7615v2-addons/luci-app-openclash/Makefile			openclash-e553e82e01.tar.gz	bbdbdbc3959ed55270b42d4a5d04fce835684567bfef35a15a472a3ab84ada6c
 luci-app-package-manager	26.356.49588~826749d	luci-app-package-manager	exact	package/feeds/luci/luci-app-package-manager/Makefile	Apache-2.0			
-luci-app-quickstart	0.18.1-r1	luci-app-quickstart	exact	package/feeds/linkease_nas_luci/luci-app-quickstart/Makefile				
+luci-app-quickstart	0.19.4-r1	luci-app-quickstart	exact	package/feeds/linkease_nas_luci/luci-app-quickstart/Makefile				
 luci-app-store	0.2.1-r1	luci-app-store	exact	package/feeds/store/luci-app-store/Makefile			istore-ui-v0.2.0-2.tar.gz	9aec741aa5675347bc5a818acb285901bddf309af8ae402dd898336751de38be
-luci-app-zte-fttr	1.0.0-r18	luci-app-zte-fttr	exact	package/zte/luci-app-zte-fttr/Makefile	GPL-2.0-only			
+luci-app-zte-fttr	1.0.0-r19	luci-app-zte-fttr	exact	package/zte/luci-app-zte-fttr/Makefile	GPL-2.0-only			
 luci-app-zte-mesh	3.0.0-r8	luci-app-zte-mesh	exact	package/zte/luci-app-zte-mesh/Makefile	GPL-2.0-only			
 luci-app-zte-pon	3.0.0-r46	luci-app-zte-pon	exact	package/zte/luci-app-zte-pon/Makefile	GPL-2.0-only			
 luci-base	26.356.49588~826749d	luci-base	exact	package/feeds/luci/luci-base/Makefile	Apache-2.0	LICENSE NOTICE		
@@ -214,7 +214,7 @@ luci-i18n-argon-zh-cn	26.225.13967~138463c	luci-i18n-argon-zh-cn	exact	package/f
 luci-i18n-base-zh-cn	26.356.49588~826749d	luci-i18n-base-zh-cn	exact	package/feeds/luci/luci-base/Makefile	Apache-2.0	LICENSE NOTICE		
 luci-i18n-firewall-zh-cn	26.356.49588~826749d	luci-i18n-firewall-zh-cn	exact	package/feeds/luci/luci-app-firewall/Makefile	Apache-2.0			
 luci-i18n-package-manager-zh-cn	26.356.49588~826749d	luci-i18n-package-manager-zh-cn	exact	package/feeds/luci/luci-app-package-manager/Makefile	Apache-2.0			
-luci-i18n-quickstart-zh-cn	26.357.24799~4435afb	luci-i18n-quickstart-zh-cn	exact	package/feeds/linkease_nas_luci/luci-app-quickstart/Makefile				
+luci-i18n-quickstart-zh-cn	26.365.18622~bea5773	luci-i18n-quickstart-zh-cn	exact	package/feeds/linkease_nas_luci/luci-app-quickstart/Makefile				
 luci-i18n-zte-pon-zh-cn	0	luci-i18n-zte-pon-zh-cn	exact	package/zte/luci-app-zte-pon/Makefile	GPL-2.0-only			
 luci-lib-base	26.356.49588~826749d	luci-lib-base	exact	package/feeds/luci/luci-lib-base/Makefile	Apache-2.0			
 luci-lib-ip	26.356.49588~826749d	luci-lib-ip	exact	package/feeds/luci/luci-lib-ip/Makefile	Apache-2.0			
@@ -249,7 +249,7 @@ ppp-mod-pppoe	2.5.2-r5	ppp-mod-pppoe	exact	package/network/services/ppp/Makefile
 procd	2026.03.13~58eb263d-r2	procd	exact	package/system/procd/Makefile	GPL-2.0		procd-2026.03.13~58eb263d.tar.zst	8bd86938479609045e1ceebed904e4f5cb96fdb38220d41c3579b7e764fbb05b
 procd-seccomp	2026.03.13~58eb263d-r2	procd-seccomp	exact	package/system/procd/Makefile	GPL-2.0		procd-2026.03.13~58eb263d.tar.zst	8bd86938479609045e1ceebed904e4f5cb96fdb38220d41c3579b7e764fbb05b
 procd-ujail	2026.03.13~58eb263d-r2	procd-ujail	exact	package/system/procd/Makefile	GPL-2.0		procd-2026.03.13~58eb263d.tar.zst	8bd86938479609045e1ceebed904e4f5cb96fdb38220d41c3579b7e764fbb05b
-quickstart	0.18.1-r1	quickstart	exact	package/feeds/linkease_nas/quickstart/Makefile			quickstart-binary-0.18.1.tar.gz	58f2bdb5b056cb60ebdd8a24b5de7b42741adc899f3f4dc3427966a644bfdb8b
+quickstart	0.19.4-r1	quickstart	exact	package/feeds/linkease_nas/quickstart/Makefile			quickstart-binary-0.19.4.tar.gz	9b3d55a158bcd5efa0da3f4584d8023cbfff18d64dfd40fb0320f9c81be90705
 resize2fs	1.47.3-r1	resize2fs	exact	package/utils/e2fsprogs/Makefile	GPL-2.0	NOTICE	e2fsprogs-1.47.3.tar.xz	857e6ef800feaa2bb4578fbc810214be5d3c88b072ea53c5384733a965737329
 rpcd	2026.10.04~d99f703e-r2	rpcd	exact	package/system/rpcd/Makefile	ISC		rpcd-2026.10.04~d99f703e.tar.zst	01eed566d6d5f54460225ccfa93a572bca66ca8b1458b947060bf00d360f65b4
 rpcd-mod-file	2026.10.04~d99f703e-r2	rpcd-mod-file	exact	package/system/rpcd/Makefile	ISC		rpcd-2026.10.04~d99f703e.tar.zst	01eed566d6d5f54460225ccfa93a572bca66ca8b1458b947060bf00d360f65b4
@@ -342,7 +342,7 @@ zlib	1.3.2-r2	zlib	exact	package/libs/zlib/Makefile	Zlib	LICENSE	zlib-1.3.2.tar.
 zte-client-limits	3.0-r13	zte-client-limits	exact	package/zte/zte-core/Makefile	GPL-2.0-only			
 zte-core	3.0-r13	zte-core	exact	package/zte/zte-core/Makefile	GPL-2.0-only			
 zte-fttr-dhcp-guard	1.0.0-r5	zte-fttr-dhcp-guard	exact	package/zte/zte-fttr-dhcp-guard/Makefile	GPL-2.0-only			
-zte-fttrd	1.0.0-r39	zte-fttrd	exact	package/zte/zte-fttrd/Makefile	GPL-2.0-only			
+zte-fttrd	1.0.0-r40	zte-fttrd	exact	package/zte/zte-fttrd/Makefile	GPL-2.0-only			
 zte-meshd	3.0.0-r11	zte-meshd	exact	package/zte/zte-meshd/Makefile	GPL-2.0-only			
 zte-pon-tools	3.0-r32	zte-pon-tools	exact	package/zte/zte-pon-tools/Makefile	GPL-2.0-only			
 zte-wan-ports	3.0-r13	zte-wan-ports	exact	package/zte/zte-core/Makefile	GPL-2.0-only			

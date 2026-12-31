@@ -43,16 +43,17 @@ from pathlib import Path
 import sys
 project, enabled = Path(sys.argv[1]), sys.argv[2] == "1"
 output = Path("files/usr/lib/lua/luci/view/quickstart/main.htm")
-marker = '<script id="g7615-ustc-speedtest">'
-if output.is_symlink() or (output.exists() and marker not in output.read_text()):
+marker = '<script id="g7615-wan-speedtest">'
+known = (marker, '<script id="g7615-ustc-speedtest">')
+if output.is_symlink() or (output.exists() and not any(m in output.read_text() for m in known)):
     sys.exit("Refusing to replace an unmanaged QuickStart override")
 if enabled:
     app = Path("package/feeds/linkease_nas_luci/luci-app-quickstart")
     page = (app / "luasrc/view/quickstart/main.htm").read_text()
     bundle = (app / "htdocs/luci-static/quickstart/app.js").read_text()
-    hook = (project / "addons/quickstart/ustc-speedtest.htm").read_text()
+    hook = (project / "addons/quickstart/wan-speedtest.htm").read_text()
     if (page.count('<div id="app">') != 1 or page.count('<%+footer%>') != 1 or
-            '"data-home-speed"' not in bundle or marker in page or hook.count(marker) != 1):
+            '"data-home-speed"' not in bundle or any(m in page for m in known) or hook.count(marker) != 1):
         sys.exit("Recheck the QuickStart speed button before packaging")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(page.replace('<%+footer%>', hook + '<%+footer%>'))

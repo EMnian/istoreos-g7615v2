@@ -12,17 +12,15 @@ before = versions(next(original.glob('*.manifest')))
 after = versions(manifest)
 assert after.keys() == before.keys()
 expected = {
-    'zte-fttrd': '1.0.0-r39',
-    'luci-app-zte-fttr': '1.0.0-r18',
-    'quickstart': '0.18.1-r1',
-    'luci-app-quickstart': '0.18.1-r1',
+    'g7615v2-openclash': '1.19.36-r3',
+    'zte-fttrd': '1.0.0-r40',
+    'luci-app-zte-fttr': '1.0.0-r19',
+    'quickstart': '0.19.4-r1',
+    'luci-app-quickstart': '0.19.4-r1',
+    'luci-i18n-quickstart-zh-cn': '26.365.18622~bea5773',
 }
-ucode_version = '2026.07.09~b885dd0f'
-for name, version in before.items():
-    if name.startswith(('ucode', 'libucode')) and version == ucode_version + '-r5':
-        expected[name] = ucode_version + '-r6'
 changes = {name: version for name, version in after.items() if before[name] != version}
-assert len(expected) == 15 and changes == expected, (changes, expected)
+assert len(expected) == 6 and changes == expected, (changes, expected)
 for name, version in sorted(changes.items()):
     print(f'{name}: {before[name]} -> {version}')
-print('PASS: exact package selection and 15 intended package upgrades.')
+print('PASS: exact package selection and 6 intended package upgrades.')

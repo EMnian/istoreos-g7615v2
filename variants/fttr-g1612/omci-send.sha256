@@ -1,0 +1,9 @@
+351f831e2a1eae91eb9bb69cf0b7d922375cb8ae93e636a4a0ed0087a1d912c4  luci-app-zte-fttr/Makefile
+fee33956554d77495f2bc4fbfd6dbd974fceea49041b28c91aa5776ab3126c07  luci-app-zte-fttr/htdocs/luci-static/resources/view/zte-fttr/overview.js
+432f2fed0a06b87f3ef4b0f1ae279229988f982df2825cb9f682dbbbe668f41a  luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/panel.js
+ad12aa022ce8cfdd3638404adddbdb662e8ebf56472d35dd8e806b1d82e78d70  luci-app-zte-fttr/root/usr/share/rpcd/ucode/luci.zte_fttr
+aa2f086b2f6281c519a066d2b7dfa671349425524a71acd789b8698ff9b0e504  zte-fttrd/Makefile
+34363c97f126cd40a9feb1aa86b1098d82eb86ab5caf665833969e91fb1d52a3  zte-fttrd/src/loid_auth.c
+76871af7aa17854f322d75f78a4b845ea1de32b5cb31acbbf74d45816bf7b72f  zte-fttrd/src/omci_olt.c
+382a03c3280d4afbe33ae910467b55e83c98d4eb912e48fec0469a57b71a7ebe  zte-fttrd/src/zte_fttrd.h
+a10397dee7cb84423ba648a795a658b19429cfcb74ae90b4e8163856b1de1615  zte-fttrd/tests/test_rereg.c

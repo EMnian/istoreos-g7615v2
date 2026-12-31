@@ -146,10 +146,31 @@ def check_rootfs(payload, unsquashfs, addons):
                     require(content(name) == item.read_bytes(), f"OTA file mismatch: {name}")
             require("usr/lib/lua/luci/controller/openclash.lua" in files, "Missing OpenClash controller")
             dashboard = content("usr/lib/lua/luci/view/quickstart/main.htm")
-            hook = (PROJECT / "addons/quickstart/ustc-speedtest.htm").read_bytes()
-            require(dashboard.count(hook) == 1 and b'https://test.ustc.edu.cn/' in hook
+            hook = (PROJECT / "addons/quickstart/wan-speedtest.htm").read_bytes()
+            require(dashboard.count(hook) == 1 and b'g7615speed' in hook
+                    and b'test.ustc.edu.cn' not in dashboard and b'window.open(' not in hook
                     and b'data-home-speed' in content("www/luci-static/quickstart/app.js"),
-                    "Missing QuickStart traffic card speed-test link")
+                    "Unexpected QuickStart WAN speed test handler")
+            require(b"0.19.4-release-09c29fa24763" in dashboard and
+                    b"version=0.19.4" in content("usr/share/quickstart/MANIFEST") and
+                    hashlib.sha256(content("usr/sbin/quickstart")).hexdigest() ==
+                    "79b51bde6e8f8845b981cf6e1e201f956861e03116896026ec64b2d011b3a309",
+                    "Unexpected QuickStart 0.19.4 payload")
+            require(b"local_send" in content("usr/sbin/zte-fttrd") and
+                    b"local_send" in content("usr/share/rpcd/ucode/luci.zte_fttr") and
+                    b"local_send" in content("www/luci-static/resources/zte-fttr/panel.js") and
+                    b"local_send" in content("www/luci-static/resources/view/zte-fttr/overview.js"),
+                    "FTTR local send diagnostics missing")
+            print("Verified QuickStart 0.19.4, WAN dashboard and FTTR local send diagnostics.")
+            speed_path = "usr/libexec/g7615v2/wan-speed"
+            speed_mode = subprocess.check_output([unsquashfs, "-lln", root, speed_path], text=True)
+            require(re.search(r"(?m)^-rwxr-xr-x\s+.*squashfs-root/" + re.escape(speed_path) + r"$",
+                              speed_mode), "WAN speed test worker must be executable")
+            worker = content(speed_path)
+            require(worker[:6] == b"\x7fELF\x02\x01" and worker[18:20] == b"\xb7\x00" and
+                    b"libcurl.so.4" in worker and b"5gnanjing.speedtest.jsinfo.net" in worker and
+                    b"127.0.0.1:" not in worker and b"SPEED_TEST_DIR" not in worker and
+                    "usr/lib/libcurl.so.4" in files, "Expected ARM64 production WAN speed test worker")
             for name, path in (("ttyd.init", "etc/init.d/ttyd"), ("ttyd.config", "etc/config/ttyd"),
                                ("terminal-login", "usr/libexec/g7615v2/terminal-login")):
                 require(content(path) == (PROJECT / "addons/ttyd" / name).read_bytes(),

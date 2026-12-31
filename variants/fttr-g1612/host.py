@@ -49,7 +49,7 @@ def run(src):
             r = subprocess.run([str(root / test)], cwd=root, capture_output=True, text=True, timeout=120)
             if r.returncode:
                 sys.exit((r.stdout + r.stderr)[-2400:])
-            print('\n'.join(line for line in r.stdout.splitlines() if 'PASS:' in line or 'all passed' in line))
+            print('\n'.join(line for line in r.stdout.splitlines() if 'PASS:' in line or 'all passed' in line or 'send error' in line))
 
 
 if __name__ == '__main__':
