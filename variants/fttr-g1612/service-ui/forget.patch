@@ -1,0 +1,360 @@
+--- a/luci-app-zte-fttr/Makefile
++++ b/luci-app-zte-fttr/Makefile
+@@ -9,7 +9,7 @@
+ 
+ PKG_NAME:=luci-app-zte-fttr
+ PKG_VERSION:=1.0.0
+-PKG_RELEASE:=17
++PKG_RELEASE:=18
+ PKG_LICENSE:=GPL-2.0-only
+ 
+ include $(TOPDIR)/feeds/luci/luci.mk
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/api.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/api.js
+@@ -134,6 +134,13 @@
+ var callSaveOnu = rpc.declare({
+ 	object: 'luci.zte_fttr',
+ 	method: 'save_onu',
++	params: ['payload'],
++	expect: { '': {} }
++});
++
++var callForgetOnu = rpc.declare({
++	object: 'luci.zte_fttr',
++	method: 'forget_onu',
+ 	params: ['payload'],
+ 	expect: { '': {} }
+ });
+@@ -446,6 +453,7 @@
+ 	setMgmt: callSetMgmt,
+ 	saveOnu: callSaveOnu,
+ 	deleteOnu: callDeleteOnu,
++	forgetOnu: callForgetOnu,
+ 	oltAction: callOltAction,
+ 	fmtDbm: fmtDbm,
+ 	fmtBytes: fmtBytes,
+--- a/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/panel.js
++++ b/luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/panel.js
+@@ -317,6 +317,22 @@
+ 		web && el('a', 'op-web', ['管理', icon('external')], {
+ 			href: web, target: '_blank', rel: 'noopener noreferrer',
+ 			'aria-label': '管理' + name, 'data-op-key': key + 'web-' + o.sn
++		}),
++		o.can_forget && !o.online && !o.blocked && el('button', 'op-node-button', '移除设备', {
++			type: 'button', 'data-op-key': key + 'forget-' + o.sn,
++			'aria-label': '移除设备 ' + name,
++			click: function() {
++				api.confirmModal('移除离线从光猫',
++					'移除「' + name + '」的离线记录、房间名称和白名单配置。设备重新接入时仍可被发现。',
++					'确认移除', function() {
++						return api.forgetOnu({ sn: o.sn, confirmed: true }).then(function(res) {
++							if (res && res.ok)
++								view.refresh(container);
++							return res && typeof res.ok === 'boolean' ? res :
++								{ ok: false, error: '移除失败，请刷新后重试。' };
++						});
++					});
++			}
+ 		})
+ 	];
+ }
+--- a/luci-app-zte-fttr/root/usr/share/rpcd/acl.d/luci-app-zte-fttr.json
++++ b/luci-app-zte-fttr/root/usr/share/rpcd/acl.d/luci-app-zte-fttr.json
+@@ -27,6 +27,7 @@
+ 					"set_mgmt",
+ 					"save_onu",
+ 					"delete_onu",
++				"forget_onu",
+ 					"olt_action"
+ 				]
+ 			}
+--- a/luci-app-zte-fttr/root/usr/share/rpcd/ucode/luci.zte_fttr
++++ b/luci-app-zte-fttr/root/usr/share/rpcd/ucode/luci.zte_fttr
+@@ -762,6 +762,7 @@
+ 						model: clean_ascii(o.model || 'ZTE FTTR Sub-ONU', 32),
+ 						online: !!o.online,
+ 						blocked: !!o.blocked,
++						can_forget: !!o.can_forget && !o.online && !o.blocked && valid_sn(sn),
+ 						whitelisted: sv ? sv.whitelisted : !!o.whitelisted,
+ 						state: clean_ascii(o.state || 'OFFLINE', 24),
+ 						offline_reason: (o.offline_reason in [ 'no_signal', 'power_off' ]) ? o.offline_reason : '',
+@@ -1065,6 +1066,26 @@
+ 		}
+ 	},
+ 
++	forget_onu: {
++		args: { payload: {} },
++		call: function(req) {
++			const p = req.args?.payload || {};
++			const sn = p.sn;
++			if (type(sn) != 'string' || !valid_sn(sn) || sn !== uc(sn) || p.confirmed !== true)
++				return { ok: false, error: '请核对从光猫并确认移除' };
++
++			const reply = bus_call('zte.fttr', 'forget_onu', { sn });
++			if (reply?.ok === true || reply?.ok === 1)
++				return { ok: true };
++			const errors = {
++				busy: '设备状态已变化，或仍有配置依赖这台从光猫。请刷新后查看。',
++				missing: '设备记录已变化，请刷新后查看。',
++				pending: '请先处理尚未提交的 FTTR 设置。'
++			};
++			return { ok: false, error: errors[reply?.reason] || '无法移除设备，请刷新后重试。' };
++		}
++	},
++
+ 	set_loid: {
+ 		args: { payload: {} },
+ 		call: function(req) {
+--- a/zte-fttrd/Makefile
++++ b/zte-fttrd/Makefile
+@@ -3,7 +3,7 @@
+ 
+ PKG_NAME:=zte-fttrd
+ PKG_VERSION:=1.0.0
+-PKG_RELEASE:=38
++PKG_RELEASE:=39
+ PKG_FILE_DEPENDS:=$(CURDIR)/src $(CURDIR)/files
+ PKG_LICENSE:=GPL-2.0-only
+ 
+--- a/zte-fttrd/src/zte_fttrd.c
++++ b/zte-fttrd/src/zte_fttrd.c
+@@ -5,6 +5,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <strings.h>
+ #include <sys/ioctl.h>
+ #include <sys/socket.h>
+ #include <unistd.h>
+@@ -406,30 +407,31 @@
+ 				}
+ 			} else if (strcmp(s->type, "onu") == 0) {
+ 				const char *sn = uci_lookup_option_string(u, s, "sn");
++				struct fttr_onu *o;
++				const char *alias, *whitelisted;
++
+ 				if (!sn || strlen(sn) < 8)
+ 					continue;
+-				for (int i = 0; i < FTTR_MAX_ONUS; i++) {
+-					if ((ctx->onus[i].present && strcmp(ctx->onus[i].sn, sn) == 0) ||
+-					    !ctx->onus[i].present) {
+-						struct fttr_onu *o = &ctx->onus[i];
+-						if (!o->present) {
+-							o->present = true;
+-							o->onu_id = (uint8_t)i;
+-							o->omci_gem = (uint16_t)i;
+-							o->data_gem = (uint16_t)(0x0100U + i);
+-							o->alloc_id = (uint16_t)(0x0100U + i);
+-							snprintf(o->sn, sizeof(o->sn), "%s", sn);
+-							zx201_parse_gpon_sn(o->sn, o->raw_sn);
+-							snprintf(o->model, sizeof(o->model), "ZTE-FTTR-ONU");
+-						}
+-						const char *al = uci_lookup_option_string(u, s, "alias");
+-						if (al && al[0])
+-							snprintf(o->alias, sizeof(o->alias), "%s", al);
+-						const char *wl = uci_lookup_option_string(u, s, "whitelisted");
+-						o->whitelisted = !wl || atoi(wl) != 0;
+-						break;
+-					}
++				o = zx201_onu_config_slot(ctx, sn);
++				if (!o)
++					continue;
++				if (!o->present) {
++					unsigned int id = (unsigned int)(o - ctx->onus);
++
++					o->present = true;
++					o->onu_id = (uint8_t)id;
++					o->omci_gem = (uint16_t)id;
++					o->data_gem = (uint16_t)(0x0100U + id);
++					o->alloc_id = (uint16_t)(0x0100U + id);
++					snprintf(o->sn, sizeof(o->sn), "%s", sn);
++					zx201_parse_gpon_sn(o->sn, o->raw_sn);
++					snprintf(o->model, sizeof(o->model), "ZTE-FTTR-ONU");
+ 				}
++				alias = uci_lookup_option_string(u, s, "alias");
++				if (alias && alias[0])
++					snprintf(o->alias, sizeof(o->alias), "%s", alias);
++				whitelisted = uci_lookup_option_string(u, s, "whitelisted");
++				o->whitelisted = !whitelisted || atoi(whitelisted) != 0;
+ 			}
+ 		}
+ 	}
+@@ -731,6 +733,7 @@
+ 		blobmsg_add_u8(&b, "online", o->online);
+ 		blobmsg_add_u8(&b, "blocked", o->blocked);
+ 		blobmsg_add_u8(&b, "whitelisted", o->whitelisted);
++		blobmsg_add_u8(&b, "can_forget", zx201_onu_can_forget(&g_ctx, o));
+ 		blobmsg_add_string(&b, "state", onu_state_name(o->state));
+ 		fttr_status_omci(&b, o);
+ 		if (o->last_offline_mono > 0 && o->last_offline_mono <= mono_now) {
+@@ -1008,7 +1011,88 @@
+ 	return ubus_send_reply(ctx, req, b.head);
+ }
+ 
++static int forget_onu_config(const char *sn)
++{
++	struct uci_context *u = uci_alloc_context();
++	struct uci_package *pkg = NULL;
++	struct uci_element *element, *next;
++	bool changed = false;
++	int rc = -EIO;
++
++	if (!u)
++		return -ENOMEM;
++	if (uci_load(u, "zte_fttr", &pkg) != UCI_OK)
++		goto done;
++	if (!uci_list_empty(&pkg->saved_delta)) {
++		rc = -EAGAIN;
++		goto done;
++	}
++
++	uci_foreach_element_safe(&pkg->sections, next, element) {
++		struct uci_section *section = uci_to_section(element);
++		const char *target;
++
++		if (!strcmp(section->type, "fttr")) {
++			target = uci_lookup_option_string(u, section, "omci_g1612_sn");
++			if (target && !strcasecmp(sn, target)) {
++				rc = -EBUSY;
++				goto done;
++			}
++		}
++		if (strcmp(section->type, "onu"))
++			continue;
++		target = uci_lookup_option_string(u, section, "sn");
++		if (target && !strcasecmp(sn, target)) {
++			struct uci_ptr ptr = {
++				.p = pkg,
++				.s = section,
++				.package = "zte_fttr",
++				.section = section->e.name,
++			};
++
++			if (uci_delete(u, &ptr) != UCI_OK)
++				goto done;
++			changed = true;
++		}
++	}
++
++	if (!changed || uci_commit(u, &pkg, false) == UCI_OK)
++		rc = 0;
++done:
++	uci_free_context(u);
++	return rc;
++}
++
++static const struct blobmsg_policy forget_policy[] = {
++	{ .name = "sn", .type = BLOBMSG_TYPE_STRING },
++};
++
++static int ubus_fttr_forget_onu(struct ubus_context *ctx, struct ubus_object *obj,
++			      struct ubus_request_data *req, const char *method,
++			      struct blob_attr *msg)
++{
++	struct blob_attr *attr[ARRAY_SIZE(forget_policy)];
++	static struct blob_buf b;
++	int rc = -EINVAL;
++
++	(void)obj;
++	(void)method;
++	if (msg && blobmsg_parse(forget_policy, ARRAY_SIZE(forget_policy), attr,
++				 blob_data(msg), blob_len(msg)) == 0 && attr[0])
++		rc = zx201_olt_forget_onu(&g_ctx, blobmsg_get_string(attr[0]),
++					 forget_onu_config);
++
++	blob_buf_init(&b, 0);
++	blobmsg_add_u8(&b, "ok", rc == 0);
++	if (rc < 0)
++		blobmsg_add_string(&b, "reason", rc == -EBUSY ? "busy" :
++				  rc == -ENOENT ? "missing" :
++				  rc == -EAGAIN ? "pending" : "failed");
++	return ubus_send_reply(ctx, req, b.head);
++}
++
+ static const struct ubus_method fttr_methods[] = {
++	UBUS_METHOD("forget_onu", ubus_fttr_forget_onu, forget_policy),
+ 	UBUS_METHOD_NOARG("status", ubus_fttr_status),
+ 	UBUS_METHOD("onu_stats", ubus_fttr_onu_stats, onu_stats_policy),
+ 	UBUS_METHOD("action", ubus_fttr_action, act_policy),
+--- a/zte-fttrd/src/zte_fttrd.h
++++ b/zte-fttrd/src/zte_fttrd.h
+@@ -1118,6 +1118,10 @@
+ void zx201_olt_open_service(struct fttr_ctx *ctx, struct fttr_onu *o);
+ void zx201_olt_auth_policy_changed(struct fttr_ctx *ctx);
+ int zx201_olt_reauth(struct fttr_ctx *ctx, int onu_id);
++struct fttr_onu *zx201_onu_config_slot(struct fttr_ctx *ctx, const char *sn);
++bool zx201_onu_can_forget(const struct fttr_ctx *ctx, const struct fttr_onu *onu);
++int zx201_olt_forget_onu(struct fttr_ctx *ctx, const char *sn,
++		       int (*forget_config)(const char *sn));
+ void zx201_olt_drift_tick(struct fttr_ctx *ctx);
+ const char *zx201_native_profile(const struct fttr_ctx *ctx);
+ void zx201_olt_los_tick(struct fttr_ctx *ctx);
+--- a/zte-fttrd/src/zx201_olt.c
++++ b/zte-fttrd/src/zx201_olt.c
+@@ -4,6 +4,7 @@
+ #include <fcntl.h>
+ #include <stdio.h>
+ #include <string.h>
++#include <strings.h>
+ #include <sys/ioctl.h>
+ #include <unistd.h>
+ 
+@@ -963,6 +964,58 @@
+ 		snprintf(out, 17, "%02X%02X%02X%02X%02X%02X%02X%02X",
+ 			 raw[0], raw[1], raw[2], raw[3],
+ 			 raw[4], raw[5], raw[6], raw[7]);
++}
++
++/* A removed ONU can leave a free slot before an existing registration. */
++struct fttr_onu *zx201_onu_config_slot(struct fttr_ctx *ctx, const char *sn)
++{
++	struct fttr_onu *free_slot = NULL;
++
++	for (int i = 0; i < FTTR_MAX_ONUS; i++) {
++		struct fttr_onu *o = &ctx->onus[i];
++
++		if (o->present && !strcasecmp(o->sn, sn))
++			return o;
++		if (!o->present && !free_slot)
++			free_slot = o;
++	}
++	return free_slot;
++}
++
++bool zx201_onu_can_forget(const struct fttr_ctx *ctx, const struct fttr_onu *o)
++{
++	return o->present && o->sn[0] && o->state == ONU_STATE_OFFLINE &&
++	       !o->online && !o->blocked && !o->dba_wd_hold &&
++	       strcasecmp(ctx->cfg.omci_g1612_sn, o->sn) != 0;
++}
++
++int zx201_olt_forget_onu(struct fttr_ctx *ctx, const char *sn,
++		       int (*forget_config)(const char *sn))
++{
++	struct fttr_onu *target = NULL;
++	int rc;
++
++	if (!sn || !sn[0])
++		return -EINVAL;
++	for (int i = 0; i < FTTR_MAX_ONUS; i++) {
++		struct fttr_onu *o = &ctx->onus[i];
++
++		if (!o->present || strcasecmp(o->sn, sn))
++			continue;
++		if (target || !zx201_onu_can_forget(ctx, o))
++			return -EBUSY;
++		target = o;
++	}
++	if (!target)
++		return -ENOENT;
++
++	/* Discovery and this handler run on the same event loop. Keep the
++	 * offline slot intact if saving the configuration fails.
++	 */
++	rc = forget_config(target->sn);
++	if (rc == 0)
++		memset(target, 0, sizeof(*target));
++	return rc;
+ }
+ 
+ static struct fttr_onu *alloc_or_find_onu(struct fttr_ctx *ctx, const char *sn,

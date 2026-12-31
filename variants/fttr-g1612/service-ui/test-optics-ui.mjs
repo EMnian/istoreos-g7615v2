@@ -21,6 +21,7 @@ const upgrade = !frame && upgradeCase && JSON.parse(readFileSync(upgradeCase, 'u
 const legacy = upgrade && !upgrade.table;
 const requests = [];
 let opticsRoot = packages, resourceVersion = 'preview', warmCache = false;
+let rejectRemoval = false, removedFixture = false;
 const translation = {};
 for (const app of ['base','zte-pon']) {
     const buf=readFileSync(join(base,'usr/lib/lua/luci/i18n',app+'.zh-cn.lmo'));
@@ -122,6 +123,10 @@ function dashboard() {
     if(current==='missing') return {};
     if(current==='empty') d.onus=[];
     if(current==='one') d.onus=d.onus.slice(0,1);
+    if(current==='remove-test') {
+        if (removedFixture) d.onus.pop();
+        else d.onus[2].can_forget=true;
+    }
     if(current==='unauthorized') d.onus[0].auth_state='rejected';
     if(current==='pending') { d.onus[0].service_open=false; d.onus[1].auth_state='pending'; }
     if(current==='weak') { d.onus[0].onu_rx_dbm=null; d.onus[0].distance_m=null; d.onus[1].onu_rx_dbm=-40; }
@@ -190,6 +195,11 @@ function rpc(msg) {
         else if(method==='get_mgmt_leases') data={
             iface:{present:false},leases:[{hostname:'room',ip:'192.0.2.10',mac:'02:00:00:00:00:11'}],
             slaves:[{sn:'TEST00000000',onu_id:0,zwrt:false,kind:'stock',online:true,model:'G1612',mgmt_state:'stock',lan:{state:'found',address:'192.0.2.2'}}]};
+        else if(method==='forget_onu') {
+            writes.push([method,args.payload]);
+            data=rejectRemoval ? {ok:false,error:'设备状态已变化，请刷新后查看。'} : {ok:true};
+            if (data.ok) removedFixture=true;
+        }
         else {writes.push([method,args.payload]);data={ok:current!=='refuse',error:current==='refuse'?'未能保存租约':undefined};}
     } else if(object==='luci.zte_fttr_dhcp' && method==='status') {
         data={meter:'on',inbound:4,outbound:5,requests:7,filter:'off',hostname:'PRIVATE'};
@@ -1135,6 +1145,33 @@ async function run() {
     assert.equal(writes.length,5);
     assert.deepEqual(opened,[]);
     console.log('PASS dark layouts, FTTR four isolated mock transactions, invalid value refusal, unsaved inputs and failed saves.');
+    const panelFile = mounted
+        ? join(packages, 'www/luci-static/resources/zte-fttr/panel.js')
+        : join(packages, 'luci-app-zte-fttr/htdocs/luci-static/resources/zte-fttr/panel.js');
+    if (readFileSync(panelFile, 'utf8').includes('api.forgetOnu(')) {
+        await page('overview',390,'remove-test');
+        const remove = 'button[aria-label^="移除设备"]';
+        assert.equal(await count(remove),1);
+        const serial = await evaluate(`document.querySelector('${remove}').closest('tr').dataset.optic.slice(4)`);
+        const totalWrites = writes.length;
+        const submit = '#modal_overlay button.zfttr-btn-danger';
+        await click(remove);
+        assert.match(await read('#modal_overlay'),/移除离线从光猫.*主卧/s);
+        await cancel();
+        assert.equal(writes.length,totalWrites);
+        rejectRemoval=true;
+        await click(remove);
+        await click(submit);
+        await until('document.body.innerText.includes("设备状态已变化")');
+        assert.equal(await count(remove),1);
+        rejectRemoval=false;
+        await click(submit);
+        await until('!document.querySelector(' + JSON.stringify(remove) + ')');
+        assert.deepEqual(writes.slice(totalWrites),Array(2).fill(['forget_onu',{sn:serial,confirmed:true}]));
+        assert.equal(await count('table.op-entries tbody tr'),2);
+        await checkWidth('offline ONU removed 390');
+        console.log('PASS mobile removal, cancel, stale state refusal, exact serial and updated list.');
+    }
     if (failures.length) throw Error(failures.join('\n'));
     writeFileSync(join(out,'report.json'),JSON.stringify({
         status:'pass', source:resolve(packages), base:resolve(base), mounted, browser,

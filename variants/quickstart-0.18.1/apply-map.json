@@ -1,0 +1,188 @@
+{
+  "changes": {
+    "feeds/linkease_nas/network/services/quickstart/Makefile": "feed/quickstart/Makefile",
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/Makefile": "feed/luci-app-quickstart/Makefile",
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/FastnetInstallDialog.js": "feed/luci-app-quickstart/htdocs/luci-static/quickstart/FastnetInstallDialog.js",
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/app.js": "feed/luci-app-quickstart/htdocs/luci-static/quickstart/app.js",
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/i18n/en.json": "feed/luci-app-quickstart/htdocs/luci-static/quickstart/i18n/en.json",
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/index.js": "feed/luci-app-quickstart/htdocs/luci-static/quickstart/index.js",
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/installClient.js": "feed/luci-app-quickstart/htdocs/luci-static/quickstart/installClient.js",
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/style.css": "feed/luci-app-quickstart/htdocs/luci-static/quickstart/style.css",
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/vendor.js": "feed/luci-app-quickstart/htdocs/luci-static/quickstart/vendor.js",
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/luasrc/view/quickstart/main.htm": "feed/luci-app-quickstart/luasrc/view/quickstart/main.htm"
+  },
+  "expected": {
+    "feeds/linkease_nas/network/services/quickstart/Makefile": [
+      "0bec9b78bbe0ab830d026d9ab0c27c7cf27978a822a34c3972edafe141311434",
+      "c2e6036e3469010df977949c1d306c29e2747643028dd0db54d5987cdc6c591a"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/Makefile": [
+      "3ce19336c95158e8c123d9ad6f214bccb24bb6197ae28eb85528e63c7fd2dfb4",
+      "25cd9b414df2f71e29f160024253ea89b467351f23ec1880e04b1e587e8f6b9e"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/FastnetInstallDialog.js": [
+      "a0da347ad615517536f1940e125898615ea1a8398011e632a0b7af41c18cef1b",
+      "609f18a0d97d94212366fe1e7833db341d008b28cd1587f9ee31ab61f9372638"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/app.js": [
+      "c55b5cff26691c597eefe43fec5b58510019181f44f6b523b18b6d056f06a2ce",
+      "e07f8a68ec993273013015d718e2b7edaa869eafeca57930cef39c15140abd35"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/card-runtime-v1.js": [
+      "74adb16e5710e4206768873ef583cf8410fb2a970ab7b8df28bb177275c02d9c",
+      "74adb16e5710e4206768873ef583cf8410fb2a970ab7b8df28bb177275c02d9c"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/access-point.webp": [
+      "14b2b7ab688d6245a26db5046f3b0ca86cd44c60fdbd36d55be5feac7a79d94f",
+      "14b2b7ab688d6245a26db5046f3b0ca86cd44c60fdbd36d55be5feac7a79d94f"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/air-conditioner.webp": [
+      "c0e54cc7ad393c841305ef733aebc84e558ad42c2f123f66f9c0ff8e3f31f565",
+      "c0e54cc7ad393c841305ef733aebc84e558ad42c2f123f66f9c0ff8e3f31f565"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/camera.webp": [
+      "672faae9d2402c13da85b48186d1e4200542ebab8e9daf68b7c0ae26fe622fc6",
+      "672faae9d2402c13da85b48186d1e4200542ebab8e9daf68b7c0ae26fe622fc6"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/computer.webp": [
+      "82bb257156dc0dc2d457913cf3ab937d6c89509f99221864794f4c9fa7188189",
+      "82bb257156dc0dc2d457913cf3ab937d6c89509f99221864794f4c9fa7188189"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/desktop.webp": [
+      "036f4d5390606a91b53d2e12afaa2574107da672e6b31088d3acd11f70d161a5",
+      "036f4d5390606a91b53d2e12afaa2574107da672e6b31088d3acd11f70d161a5"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/door-lock.webp": [
+      "c42d86fd75aeb665f9066ade02e5cad7946c4ef2267cc13348e558fc532e4473",
+      "c42d86fd75aeb665f9066ade02e5cad7946c4ef2267cc13348e558fc532e4473"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/e-reader.webp": [
+      "b4e6e7f9a9a1f8add0bb36d944680e14c0b52f34cdf859178103d5a5d76329e6",
+      "b4e6e7f9a9a1f8add0bb36d944680e14c0b52f34cdf859178103d5a5d76329e6"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/game-console.webp": [
+      "4206a5805bf63af3fd2dd3b43f0021de658ade8d8cef89f0014a71f108cf5293",
+      "4206a5805bf63af3fd2dd3b43f0021de658ade8d8cef89f0014a71f108cf5293"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/gaming.webp": [
+      "085dd683126431571e8040ebaf9e438c14b495bafb3388656d2fdbd4f1d76e48",
+      "085dd683126431571e8040ebaf9e438c14b495bafb3388656d2fdbd4f1d76e48"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/handheld-game.webp": [
+      "e60ed0dbda76dbfd9729d881bc7c56c4003baa02da71e3860abbeb47a61d4996",
+      "e60ed0dbda76dbfd9729d881bc7c56c4003baa02da71e3860abbeb47a61d4996"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/home-server.webp": [
+      "65890c82967d579e801efdb30de338408a96ef956411a944ab74f97a06b126f9",
+      "65890c82967d579e801efdb30de338408a96ef956411a944ab74f97a06b126f9"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/laptop.webp": [
+      "b5bd95e817420998d8134a5dca82d00800284640144f48931c6e744d37a2d0fe",
+      "b5bd95e817420998d8134a5dca82d00800284640144f48931c6e744d37a2d0fe"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/manifest.json": [
+      "393f9be7ca9252a94646a8111814df2a9e07690cd5777392fab85053b36e7309",
+      "393f9be7ca9252a94646a8111814df2a9e07690cd5777392fab85053b36e7309"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/network-bridge.webp": [
+      "d5fd123d4e3792fd6f4cfe3b2f319022bf120092b7d577786d86e9fcd39d12a2",
+      "d5fd123d4e3792fd6f4cfe3b2f319022bf120092b7d577786d86e9fcd39d12a2"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/network-switch.webp": [
+      "ce53010376bd3ed847bff478c03eaf032368f430611d6a3403ae7dbd0be0c8eb",
+      "ce53010376bd3ed847bff478c03eaf032368f430611d6a3403ae7dbd0be0c8eb"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/network.webp": [
+      "99ad870128e25713c73276064969629d0f7dd637946e0087ebabab2fc69493e1",
+      "99ad870128e25713c73276064969629d0f7dd637946e0087ebabab2fc69493e1"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/phone.webp": [
+      "15639ef366a0602dc90aef6df68ce3cc7a2f403c52dde4c9d1510e15cd6842ea",
+      "15639ef366a0602dc90aef6df68ce3cc7a2f403c52dde4c9d1510e15cd6842ea"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/printer.webp": [
+      "98963de59f526c38eea9861d4276e4a67a7377bc6c209de18ee248e3dcdcb1eb",
+      "98963de59f526c38eea9861d4276e4a67a7377bc6c209de18ee248e3dcdcb1eb"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/projector.webp": [
+      "df70cb8ce47f9d3c19d9cfa71b940e2c33c723786162aa40ab5a49842ff1e212",
+      "df70cb8ce47f9d3c19d9cfa71b940e2c33c723786162aa40ab5a49842ff1e212"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/robot-vacuum.webp": [
+      "818178d38f30d54923eb134e992182a4105deb39b4bf2aca0710ffde8f9adf7e",
+      "818178d38f30d54923eb134e992182a4105deb39b4bf2aca0710ffde8f9adf7e"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/sensor.webp": [
+      "e222377ea4916504d49974fa87d3b2e58145d9f81edb6df07e8e93522a2fd3c3",
+      "e222377ea4916504d49974fa87d3b2e58145d9f81edb6df07e8e93522a2fd3c3"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/set-top-box.webp": [
+      "8712b0ad0d1c6e3a371e824735854eff92f756db82e9d90ffdd88cf5edcc3da4",
+      "8712b0ad0d1c6e3a371e824735854eff92f756db82e9d90ffdd88cf5edcc3da4"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/smart-bulb.webp": [
+      "82f8e187cc1a643a75f656c24cd18aa9c21290b9332ccfcdf9fb7638ce7bbf94",
+      "82f8e187cc1a643a75f656c24cd18aa9c21290b9332ccfcdf9fb7638ce7bbf94"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/smart-home.webp": [
+      "ec1694171dfdeede9bd5d2f8f075a6a8fed00a2e877ccca25d3edf3ab4288c23",
+      "ec1694171dfdeede9bd5d2f8f075a6a8fed00a2e877ccca25d3edf3ab4288c23"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/smart-speaker.webp": [
+      "a501cc7ea35f3660af0248b57773272c673959b8574689a9d32e3116ac8987ce",
+      "a501cc7ea35f3660af0248b57773272c673959b8574689a9d32e3116ac8987ce"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/storage.webp": [
+      "797b4c4ebe880dfddd8c94f98ee2d13a910f9dbd6787ea690cddeec49a3a0cf5",
+      "797b4c4ebe880dfddd8c94f98ee2d13a910f9dbd6787ea690cddeec49a3a0cf5"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/tablet.webp": [
+      "557b1d381a1d02809e7e64a12f7f9aa55a5fa888539a0d2a3769b08bfba3fc06",
+      "557b1d381a1d02809e7e64a12f7f9aa55a5fa888539a0d2a3769b08bfba3fc06"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/thermostat.webp": [
+      "34966b0ea77c04ae05cccbe1af11bd5cf93e8ccf9aa538f120fba4d3be7df02d",
+      "34966b0ea77c04ae05cccbe1af11bd5cf93e8ccf9aa538f120fba4d3be7df02d"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/tv.webp": [
+      "79077d3a0ff8dc84acbd90694833332b42e19f5793fb555f370bf849a201b2bd",
+      "79077d3a0ff8dc84acbd90694833332b42e19f5793fb555f370bf849a201b2bd"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/unknown.webp": [
+      "586f82007312632c62a888778f24e7283430db40e86d5e60ed7595c264fb1813",
+      "586f82007312632c62a888778f24e7283430db40e86d5e60ed7595c264fb1813"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/device-icons/wearable.webp": [
+      "4da8efb8ec12fd9113569a8fbfa39c78c8f2ada9beec29d783057e07878be319",
+      "4da8efb8ec12fd9113569a8fbfa39c78c8f2ada9beec29d783057e07878be319"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/i18n/en.json": [
+      "c2ffff160210d94c07799b9c24b2e6f4be56e8336150204cae72a342395fc00f",
+      "463f87e8383926ef99af841437d4dd9ab78ccb15409163f6a05bb62e74375536"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/i18n/zh-cn.json": [
+      "799a23b2c098bf689311a3cb54dead69d472234861cc84c1ecb2f116f5bea1f3",
+      "799a23b2c098bf689311a3cb54dead69d472234861cc84c1ecb2f116f5bea1f3"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/index.js": [
+      "aa8e96540810ea6069c28a19eea88e292b93741c78d4adbe7d88a69bc68e80d7",
+      "edb1c2dd364d00c42678c3b0def51f7a852d01e01c9d2f0ffd37501db4f0d865"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/installClient.js": [
+      "69093162e54859c3a4665915ad302272ce8254b8436253144a16d03d61edb734",
+      "b2955485d8a492bc4cdd8d764889162d2af258ba51b5d720f426071d01966bfe"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/style.css": [
+      "e223cfeb97dd6ecd278702043f94ef302b969ceaa2b180cbd2ea4aa280ae7dd0",
+      "d775315ecbada9f56d03d83736f5d4d15dedb7d1c871dfbd414621873fef92fd"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/vendor.js": [
+      "670745755c2ac95eb204b587270c4c4d72c17004d26f00359e5dc31d3e6a8b4a",
+      "14ac2626cbb8041de4f2544bc163d181dc4e863a69d37f052dac4c5a5b37a3c8"
+    ],
+    "feeds/linkease_nas_luci/luci/luci-app-quickstart/luasrc/view/quickstart/main.htm": [
+      "5fb793c4a29900a8aa259e8374e43508a53b3bda060df9ec91022a497b57db39",
+      "981ad240a2708385d9a5132d2775b8a77d439348fa1200ee799f365c5456f214"
+    ]
+  }
+}

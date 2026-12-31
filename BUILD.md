@@ -1,6 +1,6 @@
 # G7615V2 构建与来源
 
-本次构建号为 `2026123008`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
+本次构建号为 `2026123101`，目标为 `zte/zx279133` 下的 `zte_g7615v2`。本仓库包含移植配置、构建脚本、设备升级检查、网页终端和 OTA 代码。每个版本的源码可在对应 Release 下的 GitHub 源码归档中下载。
 
 ## 锁定的源代码
 
@@ -13,8 +13,22 @@
 | 软件包与 feeds | [锁定的 feeds](config/feeds.conf)、[构建配置](buildinfo/config.buildinfo)、[镜像包清单](buildinfo/firmware.manifest)及[对应配方、下载文件与校验值](buildinfo/package-inventory.tsv) |
 | OpenClash | [v0.48.002](https://github.com/vernesong/OpenClash/tree/e553e82e01c697aefbe1555261a503f425e00ccd) |
 | Mihomo | [v1.19.36 对应源码](https://github.com/MetaCubeX/mihomo/tree/d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0)及[上游 Release](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36) |
-| QuickStart | [v0.18.0 对应源码](https://github.com/istoreos/quickstart/tree/96006d9c3930715ebae56ac8fdb0c1fc97370a6b) |
+| QuickStart | [0.18.1 对应源码](https://github.com/istoreos/quickstart/tree/f8781d24a1be6735d28fcc2c010151ee6fe57b5a)、[构建配方及归档生成脚本](variants/quickstart-0.18.1/)、[MIT 许可](notices/QuickStart-MIT) |
+| ucode | [b885dd0f](https://github.com/jow-/ucode/tree/b885dd0fe1e974551fb1233ca5f3aa74d80b74d9)，合入 [ZWRT c9490ad3](https://github.com/fxfall/ZWRT/commit/c9490ad367f407a55de41030f2a29d3936d25c07) 的 [r6 补丁与配方](variants/ucode-r6/) |
 | 网页终端 | [ttyd 1.7.7](https://github.com/tsl0922/ttyd/tree/1.7.7) 和[本项目修改](addons/ttyd/) |
+
+## 2026123101 改动与验证
+
+[移除离线设备补丁](variants/fttr-g1612/service-ui/forget.patch)更新 `zte-fttrd` 至 1.0.0-r39、`luci-app-zte-fttr` 至 1.0.0-r18。页面确认状态与序列号，守护进程复核后清理对应 UCI 节。待提交的设置、状态变为活跃或存在其他配置依赖时会拒绝移除。成功后可再次发现设备，无需重启 FTTR 服务。
+
+QuickStart 前后端更新至 0.18.1-r1。ucode 更新至 r6，沿用原来的 20230711 ABI。包清单共 348 项，仅本次的 15 个包升级。沿用 3008 的 FIT、内核模块、网络默认配置和 NAND 升级结构。
+
+隔离 ARM64 环境运行正式包中的守护进程及 LuCI RPC。验证只移除指定的离线设备，保留另一条记录，拒绝待提交配置，服务重启后也不会从 UCI 重载已移除设备。通过手机浏览器回归、真实 HTTP 资源及只读 RPC 检查、31 项原生升级回归。还未在实体从光猫上执行删除。
+
+| 内容 | SHA-256 |
+| --- | --- |
+| sysupgrade | `113efe617117d7542dbf234bd87af170fefe7de87efcf91700151f0a8933b86b` |
+| 内核 FIT | `355d29b21ffa63abc22facf1162b0b9a6e76577228b5718a025f43009942fcaa` |
 
 ## 2026123008 的 FTTR 与 PON 改动
 
@@ -149,6 +163,8 @@ Linux 7.4 将 [XPCS 平台驱动拆分](https://github.com/torvalds/linux/commit
 
 ## 构建
 
+先按 [QuickStart 构建说明](variants/quickstart-0.18.1/README.md)生成输入目录 `work/quickstart-inputs`。生成器核对 40 个前端文件、后端 ELF 和打包归档的固定 SHA-256。
+
 在区分大小写的 Linux 文件系统上使用普通用户，准备 OpenWrt 编译依赖、Git、curl、Python 3.10 或更新版本及 squashfs-tools。无线检查还使用 GNU binutils、kmod、支持 ASan 和 UBSan 的 C 编译器。本次使用 ARM64 Linux。
 
 本标签已包含 `.plan-b-project` 和 7.4 构建配置，无需再次执行 `stage.py`。从完整源码目录开始，使用新的 `work/tree-sysupgrade` 目录。
@@ -166,11 +182,16 @@ echo "$OPENONU_ARCHIVE_SHA256  $OPENONU_ARCHIVE" | sha256sum -c -
 git clone --depth=1 --branch istoreos-25.12 "$ISTOREOS_URL" work/istoreos
 git -C work/istoreos fetch --depth=1 origin "$ISTOREOS_COMMIT"
 git -C work/istoreos checkout --detach "$ISTOREOS_COMMIT"
-git clone --depth=1 --branch next "$ZWRT_URL" work/zwrt
+git init work/zwrt
+git -C work/zwrt remote add origin "$ZWRT_URL"
 git -C work/zwrt fetch --depth=1 origin "$ZWRT_COMMIT"
 git -C work/zwrt checkout --detach "$ZWRT_COMMIT"
 bash scripts/prepare-tree.sh work/istoreos work/zwrt work/tree-sysupgrade sysupgrade
 G7615_OPENCLASH=1 bash scripts/configure-tree.sh work/tree-sysupgrade
+mkdir -p work/tree-sysupgrade/dl
+bash work/quickstart-inputs/apply.sh work/tree-sysupgrade
+python3 -B variants/ucode-r6/apply.py work/tree-sysupgrade
+G7615_OFFLINE_FEEDS=1 G7615_OPENCLASH=1 bash scripts/configure-tree.sh work/tree-sysupgrade
 (cd work/tree-sysupgrade && bash ../../variants/fttr-g1612/install.sh)
 (cd work/tree-sysupgrade/package/zte && sha256sum -c ../../../../buildinfo/fttr-packages.sha256)
 bash scripts/build.sh work/tree-sysupgrade 2
@@ -180,7 +201,7 @@ k=work/tree-sysupgrade/build_dir/target-aarch64_cortex-a53_musl/linux-zte_zx2791
 python3 -B variants/plan-b-7.4/verify-datapath.py "$k/linux-7.4" "$k/mt76-2026.09.01~be5ce791"
 ~~~
 
-输出目录为 `work/tree-sysupgrade/bin/targets/zte/zx279133/`。构建过程会从上游获取[锁定的软件包和组件](config/openclash.env)。实际软件包来源及摘要见上表。同一源码重新构建时，主机环境和本地生成的签名材料可能使二进制摘要不同。
+输出目录为 `work/tree-sysupgrade/bin/targets/zte/zx279133/`。构建过程会从上游获取[锁定的软件包和组件](config/openclash.env)。实际软件包来源及摘要见上表。官方候选在 3008 已锁定的构建树中编译更新包并复用 3008 的 FIT。按上述步骤独立编译时，主机环境、时间戳和本地生成的签名材料可能使二进制摘要不同。
 
 ## 许可和第三方资料
 

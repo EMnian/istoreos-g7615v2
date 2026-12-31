@@ -5,8 +5,8 @@ here=$(cd -- "$(dirname -- "$0")" && pwd)
 test "$(cat .g7615v2-profile)" = sysupgrade
 test -f .plan-b-scratch
 test -s .config
-grep -Fxq 'G7615V2_BUILD=2026123008' package/g7615v2-addons/g7615v2-openclash/openclash.env
-grep -Fq -- '-g7615v2-2026123008`' files/usr/share/ucode/luci/template/view.ut
+grep -Fxq 'G7615V2_BUILD=2026123101' package/g7615v2-addons/g7615v2-openclash/openclash.env
+grep -Fq -- '-g7615v2-2026123101`' files/usr/share/ucode/luci/template/view.ut
 sh "$here/enable-wnm.sh"
 python3 -B "$here/prepare-all.py" "$PWD/package/zte" "${OPENONU_ARCHIVE:?supply openonu-r22.tar.gz}"
 packages=(zte-meshd luci-app-zte-mesh zte-fttr-dhcp-guard kmod-nft-bridge)

@@ -39,6 +39,8 @@ def run(src):
                  '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                  '-fno-omit-frame-pointer']
         tests = [('test-rereg', ['src/zx201_dba.c']), ('test-omci', [])]
+        if 'zx201_olt_forget_onu' in (root / 'src/zx201_olt.c').read_text():
+            tests.append(('test-forget', ['src/zx201_dba.c']))
         if 'omci_veip_req' in (root / 'src/omci_olt.c').read_text():
             tests.append(('test-veip', []))
         for test, extra in tests:

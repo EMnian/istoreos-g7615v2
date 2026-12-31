@@ -1,0 +1,7 @@
+c2b072dfe8fa94653a9911ca2d54aaaf6944efb59ca56949bce896e8b5f99eb3  package/utils/ucode/patches/001-socket-fix-the-file-descriptor-on-64-bit-big-endian.patch
+d07ca3327e464c5c12214e85c013067429ef3dbc9493f7e1e0a35cd2aa17d23c  package/utils/ucode/patches/002-types-add-per-instance-prototype-support-for-extended-resources.patch
+df2c61099ca1511a5e6be6174abb95927ac0fb9065496d63038907bb9788eb80  package/utils/ucode/patches/003-ubus-store-per-call-request-proto-in-the-instance-proto-slot.patch
+4f80fb5f6b377eae8f457752869b6b8c92cb34cb61eb83d1c00d481f0c35a3a4  package/utils/ucode/patches/004-ubus-drop-per-instance-proto-when-releasing-resources.patch
+27ca5b20d22983f084a3fe1dbd3015a2f036d6fe0a62d70c4ccf7d79c6d8c5a1  package/utils/ucode/patches/110-uloop-allow-reusing-the-existing-environment.patch
+1e76d4b6fdc8b6542d1818906f348dc9a94e6c41fc33ff333d6674b324b9b1c0  package/utils/ucode/patches/111-uloop-add-optional-setup-callback-to-process.patch
+9d297cecf576555f84fdccf8fb8a820045c491b0d29edfc6ccb9e33a7b451395  package/utils/ucode/patches/140-source-close-the-file-of-a-source-after-its-compilation.patch

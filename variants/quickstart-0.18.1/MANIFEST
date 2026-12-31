@@ -1,0 +1,11 @@
+version=0.18.1
+git_sha=f8781d24a1be6735d28fcc2c010151ee6fe57b5a
+go_version=go1.26.11
+go_module=github.com/istoreos/quickstart/backend/cmd/backend
+asset_version=0.18.1-local-600880442138
+quickstart.aarch64=a35590a7013903333c91439855d617f8fcf149d778e1125cf745b5603c8b7eed
+web.index.js=edb1c2dd364d00c42678c3b0def51f7a852d01e01c9d2f0ffd37501db4f0d865
+web.i18n.en.json=463f87e8383926ef99af841437d4dd9ab78ccb15409163f6a05bb62e74375536
+web.style.css=d775315ecbada9f56d03d83736f5d4d15dedb7d1c871dfbd414621873fef92fd
+web.vendor.js=14ac2626cbb8041de4f2544bc163d181dc4e863a69d37f052dac4c5a5b37a3c8
+local_candidate=arm64
